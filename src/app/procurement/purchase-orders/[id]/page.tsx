@@ -311,7 +311,7 @@ export default function PurchaseOrderDetailPage() {
                   .map((s) => s.step_label)
                   .join(", then ")}. A rejection needs remarks and returns it to the purchase team as a draft.`
               : po.approved_at
-                ? "Approved. It goes to accounts, who record the payments as they fall due."
+                ? undefined
                 : "Rejected and returned to the purchase team as a draft."
           }
           actions={

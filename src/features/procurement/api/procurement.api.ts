@@ -770,12 +770,48 @@ export const paymentActionApi = async (
     message: string;
   };
 
+/** The Purchase Orders KPI row, across every PO (not the page on screen). */
+export interface PurchaseOrderSummary {
+  committed: { count: number; value: number };
+  pending_approval: { count: number; value: number };
+  to_receive: { count: number; value: number };
+  received: { count: number; value: number };
+  paid: { value: number; outstanding: number };
+  overdue_payments: { count: number; value: number };
+}
+
 export const getPurchaseOrdersApi = async (params: Record<string, unknown>) =>
   (await api.get("/api/v1/purchase-orders", { params })).data as {
     data: PurchaseOrder[];
     total: number;
     counts: Record<string, number>;
+    summary: PurchaseOrderSummary;
   };
+/** New Purchase Order: the caller's companies, each with its Bill To and warehouses. */
+export interface PurchaseOrderFormMeta {
+  companies: {
+    id: string;
+    name: string;
+    bill_to: string;
+    warehouses: { id: string; name: string; address: string }[];
+  }[];
+  terms: string[];
+  gst_rates: number[];
+}
+export interface CatalogueItem {
+  sku: string;
+  name: string | null;
+  unit: string | null;
+  hsn: string | null;
+  has_serials: boolean;
+}
+export const getPurchaseOrderFormMetaApi = async (): Promise<PurchaseOrderFormMeta> =>
+  (await api.get("/api/v1/purchase-orders/form-meta")).data.data;
+export const getPurchaseOrderCatalogueApi = async (companyId: string, search?: string): Promise<CatalogueItem[]> =>
+  (await api.get("/api/v1/purchase-orders/catalogue", { params: { company_id: companyId, search: search || undefined } })).data.data;
+/** A draft PO from the New Purchase Order form; the server prices it and builds the schedule. */
+export const createDirectPurchaseOrderApi = async (payload: Record<string, unknown>) =>
+  (await api.post("/api/v1/purchase-orders/direct", payload)).data as { data: PurchaseOrder; message: string };
 export const getPurchaseOrderApi = async (id: number | string): Promise<PurchaseOrder> =>
   (await api.get(`/api/v1/purchase-orders/${id}`)).data.data;
 /** A draft PO from a vendor's quotation, for the chosen lines, with its payment terms. */
