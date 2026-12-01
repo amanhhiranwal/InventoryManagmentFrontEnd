@@ -304,16 +304,8 @@ export default function PurchaseOrderDetailPage() {
           steps={po.approvals || []}
           requestedBy={po.created_by_name}
           requestedAt={po.submitted_at}
-          reason={
-            po.status === "PENDING_APPROVAL"
-              ? `${money(po.grand_total, po.currency)} to ${po.vendor_name}: by amount it goes to ${(po.approvals || [])
-                  .filter((s) => s.round === Math.max(...(po.approvals || []).map((x) => x.round)))
-                  .map((s) => s.step_label)
-                  .join(", then ")}. A rejection needs remarks and returns it to the purchase team as a draft.`
-              : po.approved_at
-                ? undefined
-                : "Rejected and returned to the purchase team as a draft."
-          }
+          // Pending and approved show only the steps; a rejection still says where it went.
+          reason={po.status === "PENDING_APPROVAL" || po.approved_at ? undefined : "Rejected and returned to the purchase team as a draft."}
           actions={
             po.can_decide ? (
               <>

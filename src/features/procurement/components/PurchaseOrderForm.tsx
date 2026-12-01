@@ -8,7 +8,7 @@
  * Needs purchase_order.manage and procurement.manage; the server checks. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FiBox, FiCreditCard, FiFileText, FiMapPin, FiPlus, FiTrash2 } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
@@ -22,6 +22,8 @@ import {
   getProcurementMetaApi,
   getPurchaseOrderCatalogueApi,
   getPurchaseOrderFormMetaApi,
+  getPurchaseOrderRequisitionPrefillApi,
+  getPurchaseOrderRequisitionsApi,
   getRequisitionMetaApi,
   getVendorApi,
   purchaseOrderActionApi,
@@ -29,7 +31,10 @@ import {
   type CatalogueItem,
   type ProcurementMeta,
   type PurchaseOrderFormMeta,
+  type QuotedLine,
   type RequisitionMeta,
+  type RequisitionOption,
+  type RequisitionPrefill,
   type Vendor,
 } from "../api/procurement.api";
 import PaymentTermsFields, { EMPTY_TERMS, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
@@ -46,10 +51,17 @@ const CELL =
 /** Product, qty, unit, rate, disc %, GST %, total, remove - one row from tablet width up. */
 const LINE_GRID = "md:grid-cols-[minmax(0,1fr)_72px_64px_104px_64px_72px_104px_32px]";
 const LINK = "text-[11px] font-medium text-[#233353] hover:underline dark:text-sky-300";
+/** The searchable pickers, drawn as the 39px fields around them. */
+const PICKER =
+  "h-[39px] rounded-lg border border-[#d1d1d1] bg-white px-3 text-[13px] text-[#141414] focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
 
 type Line = {
   key: number;
   custom: boolean;
+  /** Set when the line comes from the chosen requisition. */
+  requisition_item_id: number | null;
+  /** What the requisition asks for: the most this line may order. */
+  max_quantity: number | null;
   sku: string;
   product_name: string;
   hsn: string;
@@ -64,6 +76,8 @@ let nextKey = 1;
 const blankLine = (custom = false): Line => ({
   key: nextKey++,
   custom,
+  requisition_item_id: null,
+  max_quantity: null,
   sku: "",
   product_name: "",
   hsn: "",
@@ -74,14 +88,21 @@ const blankLine = (custom = false): Line => ({
   gst_rate: "18",
 });
 
-/** As the server works it out: qty x rate less the discount, then GST. */
-const figures = (line: Line) => {
+/** As the server works it out: qty x rate less the discount, then GST.
+ *  A line held to a vendor's quotation shows the quotation's own figures. */
+const figures = (line: Line, quoted?: QuotedLine | null) => {
+  if (quoted) {
+    const taxable = quoted.quantity * quoted.unit_rate - quoted.discount_amount;
+    const gst = (taxable * quoted.gst_rate) / 100;
+    return { taxable, gst, total: quoted.total };
+  }
   const taxable = (Number(line.quantity) || 0) * (Number(line.unit_rate) || 0) * (1 - (Number(line.discount_percent) || 0) / 100);
   const gst = (taxable * (Number(line.gst_rate) || 0)) / 100;
   return { taxable, gst, total: taxable + gst };
 };
 
-const hasProduct = (line: Line) => (line.custom ? line.product_name.trim() !== "" : line.sku !== "");
+const hasProduct = (line: Line) =>
+  line.requisition_item_id !== null || (line.custom ? line.product_name.trim() !== "" : line.sku !== "");
 const num = (value: string) => (value === "" ? null : Number(value));
 
 export default function PurchaseOrderForm() {
@@ -96,6 +117,9 @@ export default function PurchaseOrderForm() {
   const [vendor, setVendor] = useState<Vendor | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
   const [catalogueError, setCatalogueError] = useState<string | null>(null);
+  const [requisitions, setRequisitions] = useState<RequisitionOption[]>([]);
+  const [prefill, setPrefill] = useState<RequisitionPrefill | null>(null);
+  const [prefilling, setPrefilling] = useState(false);
 
   const [header, setHeader] = useState({
     company_id: "",
@@ -114,9 +138,16 @@ export default function PurchaseOrderForm() {
 
   const load = useCallback(() => {
     setLoadError(null);
-    Promise.all([getPurchaseOrderFormMetaApi(), getRequisitionMetaApi(), getProcurementMetaApi(), vendorOptionsApi()])
-      .then(([form, pr, proc, vendorList]) => {
+    Promise.all([
+      getPurchaseOrderFormMetaApi(),
+      getRequisitionMetaApi(),
+      getProcurementMetaApi(),
+      vendorOptionsApi(),
+      getPurchaseOrderRequisitionsApi(),
+    ])
+      .then(([form, pr, proc, vendorList, open]) => {
         setMeta(form);
+        setRequisitions(open);
         setPrMeta(pr);
         setProcMeta(proc);
         setVendors(vendorList);
@@ -167,6 +198,19 @@ export default function PurchaseOrderForm() {
       .then((v) => {
         if (!live) return;
         setVendor(v);
+        // The vendor's usual payment terms, when none are chosen yet.
+        if (v.payment_term_type) {
+          setTerms((t) =>
+            t.payment_term_type
+              ? t
+              : {
+                  payment_term_type: v.payment_term_type || "",
+                  advance_percent: v.advance_percent != null ? String(v.advance_percent) : t.advance_percent,
+                  credit_days: v.credit_days != null ? String(v.credit_days) : "",
+                  payment_mode: v.payment_mode || t.payment_mode,
+                },
+          );
+        }
         setConditions((c) => ({
           ...c,
           freight_terms: c.freight_terms || v.freight_terms || "",
@@ -180,6 +224,65 @@ export default function PurchaseOrderForm() {
   }, [header.vendor_id]);
 
   const set = (key: keyof typeof header, value: string) => setHeader((h) => ({ ...h, [key]: value }));
+
+  /* The vendor's quotation on the chosen requisition. A live one fixes the
+     prices, as on the desk's comparison; an expired one is only a start. */
+  const quote = prefill?.quotations.find((q) => String(q.vendor_id) === header.vendor_id) ?? null;
+  const heldTo = quote && !quote.expired ? quote : null;
+  const quotedLine = (line: Line) =>
+    heldTo && line.requisition_item_id !== null ? heldTo.lines[String(line.requisition_item_id)] ?? null : null;
+
+  /* Choosing a requisition fills the form from it; choosing none clears it. */
+  const chooseRequisition = (id: string) => {
+    if (!id) {
+      setPrefill(null);
+      setLines([blankLine()]);
+      return;
+    }
+    setPrefilling(true);
+    getPurchaseOrderRequisitionPrefillApi(id)
+      .then((pr) => {
+        setPrefill(pr);
+        setHeader((h) => ({
+          ...h,
+          company_id: pr.company_id || h.company_id,
+          department_id: pr.department_id ? String(pr.department_id) : h.department_id,
+          purchase_type: pr.purchase_type && pr.purchase_type !== "SALES_ORDER" ? pr.purchase_type : h.purchase_type,
+          expected_delivery: pr.required_by && pr.required_by >= toDateInput(new Date()) ? pr.required_by : h.expected_delivery,
+          purpose: pr.purpose || h.purpose,
+          vendor_id: h.vendor_id || (pr.preferred_vendor_id ? String(pr.preferred_vendor_id) : ""),
+        }));
+        setLines(
+          pr.items.map((item) => ({
+            ...blankLine(),
+            requisition_item_id: item.id,
+            max_quantity: item.quantity,
+            sku: item.sku || "",
+            product_name: item.product_name,
+            hsn: item.hsn || "",
+            uom: item.uom || "Nos",
+            quantity: String(item.quantity),
+            unit_rate: item.est_unit_price != null ? String(item.est_unit_price) : "",
+            gst_rate: item.tax_percent != null && [0, 5, 12, 18, 28].includes(item.tax_percent) ? String(item.tax_percent) : "18",
+          })),
+        );
+      })
+      .catch(() => addToast("Could not load that requisition. Try again.", "error"))
+      .finally(() => setPrefilling(false));
+  };
+
+  /* An expired quotation's prices are a starting point for the new ones. */
+  const chooseVendor = (id: string) => {
+    set("vendor_id", id);
+    const old = prefill?.quotations.find((q) => String(q.vendor_id) === id && q.expired);
+    if (!old) return;
+    setLines((current) =>
+      current.map((line) => {
+        const was = line.requisition_item_id !== null ? old.lines[String(line.requisition_item_id)] : undefined;
+        return was ? { ...line, unit_rate: String(was.unit_rate), gst_rate: String(was.gst_rate) } : line;
+      }),
+    );
+  };
   const setLine = (key: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
@@ -200,16 +303,13 @@ export default function PurchaseOrderForm() {
     setAddress((a) => ({ ...a, warehouse_id: id, ship_to: store ? store.address : a.ship_to }));
   };
 
-  const totals = useMemo(
-    () =>
-      lines.reduce(
-        (sum, line) => {
-          const f = figures(line);
-          return { taxable: sum.taxable + f.taxable, gst: sum.gst + f.gst, total: sum.total + f.total };
-        },
-        { taxable: 0, gst: 0, total: 0 },
-      ),
-    [lines],
+  // A handful of lines: worked out on each render, nothing to cache.
+  const totals = lines.reduce(
+    (sum, line) => {
+      const f = figures(line, quotedLine(line));
+      return { taxable: sum.taxable + f.taxable, gst: sum.gst + f.gst, total: sum.total + f.total };
+    },
+    { taxable: 0, gst: 0, total: 0 },
   );
   const today = toDateInput(new Date());
   const gstRates = meta?.gst_rates.length ? meta.gst_rates : [0, 5, 12, 18, 28];
@@ -222,6 +322,10 @@ export default function PurchaseOrderForm() {
     const used = lines.filter(hasProduct);
     if (!used.length) return "Add at least one product.";
     if (used.some((l) => !(Number(l.quantity) > 0))) return "Every product needs a quantity.";
+    const over = used.find((l) => l.max_quantity !== null && Number(l.quantity) > l.max_quantity);
+    if (over) return `${over.product_name}: the requisition asks for ${over.max_quantity} ${over.uom}.`;
+    const unquoted = heldTo ? used.find((l) => !quotedLine(l)) : undefined;
+    if (unquoted) return `${heldTo?.vendor_name} did not quote for ${unquoted.product_name}. Remove it, or choose another vendor.`;
     if (used.some((l) => l.unit_rate === "" || Number(l.unit_rate) < 0)) return "Every product needs a rate.";
     if (used.some((l) => Number(l.discount_percent) > 100)) return "A discount cannot be over 100%.";
     const termsIssue = termsProblem(terms);
@@ -237,6 +341,7 @@ export default function PurchaseOrderForm() {
     try {
       const answer = await createDirectPurchaseOrderApi({
         ...header,
+        requisition_id: prefill?.id ?? null,
         vendor_id: Number(header.vendor_id),
         department_id: num(header.department_id),
         ...termsPayload(terms),
@@ -248,7 +353,8 @@ export default function PurchaseOrderForm() {
         terms: conditions.terms.split("\n").map((t) => t.trim()).filter(Boolean),
         remarks: conditions.remarks,
         items: lines.filter(hasProduct).map((l) => ({
-          sku: l.custom ? null : l.sku,
+          requisition_item_id: l.requisition_item_id,
+          sku: l.custom || l.requisition_item_id !== null ? null : l.sku,
           product_name: l.product_name,
           hsn: l.hsn || null,
           uom: l.uom,
@@ -308,9 +414,44 @@ export default function PurchaseOrderForm() {
           <FormCard>
             <FormSectionBlock first icon={<FiFileText />} title="Order Details">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <span className={SPAN_LABEL}>Against Requisition</span>
+                  <SearchableSelect
+                    value={prefill ? String(prefill.id) : ""}
+                    onChange={chooseRequisition}
+                    disabled={prefilling}
+                    placeholder="None: a new purchase"
+                    emptyLabel="No approved requisition by that number or purpose."
+                    buttonClassName={PICKER}
+                    options={[
+                      { id: "", name: "None: a new purchase" },
+                      ...requisitions.map((r) => ({
+                        id: String(r.id),
+                        name: `${r.pr_number}${r.purpose ? `: ${r.purpose}` : ""}`,
+                        hint: [r.company_name, r.requester_name, `${r.open_lines} line${r.open_lines === 1 ? "" : "s"} to order`]
+                          .filter(Boolean)
+                          .join(", "),
+                        keywords: `${r.pr_number} ${r.purpose || ""} ${r.requester_name || ""}`,
+                      })),
+                    ]}
+                  />
+                  <p className="mt-1 text-[11px] text-[#777777] dark:text-slate-400">
+                    {prefill
+                      ? `Filled from ${prefill.pr_number}: its company, department, delivery date and the lines still to order.`
+                      : requisitions.length
+                        ? "Choose an approved Procurement Desk requisition to fill the form from it, or leave it for a new purchase."
+                        : "No approved requisitions are waiting for a PO."}
+                  </p>
+                </div>
                 <div>
                   <label className={LABEL} htmlFor="po-company">Company *</label>
-                  <select id="po-company" className={FIELD} value={header.company_id} onChange={(e) => chooseCompany(e.target.value)}>
+                  <select
+                    id="po-company"
+                    className={FIELD}
+                    value={header.company_id}
+                    disabled={Boolean(prefill)}
+                    onChange={(e) => chooseCompany(e.target.value)}
+                  >
                     <option value="">Select company</option>
                     {meta.companies.map((c) => (
                       <option key={c.id} value={c.id}>{c.name}</option>
@@ -321,15 +462,22 @@ export default function PurchaseOrderForm() {
                   <span className={SPAN_LABEL}>Vendor *</span>
                   <SearchableSelect
                     value={header.vendor_id}
-                    onChange={(id) => set("vendor_id", id)}
+                    onChange={chooseVendor}
                     placeholder={vendors.length ? "Select vendor" : "No approved vendors yet"}
                     emptyLabel="No approved vendor by that name."
+                    buttonClassName={PICKER}
                     options={vendors.map((v) => ({ id: String(v.id), name: v.name, hint: v.vendor_code, keywords: v.vendor_code }))}
                   />
                 </div>
                 <div>
                   <label className={LABEL} htmlFor="po-type">Purchase Type *</label>
-                  <select id="po-type" className={FIELD} value={header.purchase_type} onChange={(e) => set("purchase_type", e.target.value)}>
+                  <select
+                    id="po-type"
+                    className={FIELD}
+                    value={header.purchase_type}
+                    disabled={Boolean(prefill)}
+                    onChange={(e) => set("purchase_type", e.target.value)}
+                  >
                     {purchaseTypes.map((o) => (
                       <option key={o.value} value={o.value}>{o.label}</option>
                     ))}
@@ -337,7 +485,13 @@ export default function PurchaseOrderForm() {
                 </div>
                 <div>
                   <label className={LABEL} htmlFor="po-dept">Department{prMeta.departments.length ? " *" : ""}</label>
-                  <select id="po-dept" className={FIELD} value={header.department_id} onChange={(e) => set("department_id", e.target.value)}>
+                  <select
+                    id="po-dept"
+                    className={FIELD}
+                    value={header.department_id}
+                    disabled={Boolean(prefill)}
+                    onChange={(e) => set("department_id", e.target.value)}
+                  >
                     <option value="">{prMeta.departments.length ? "Select department" : "No departments set up"}</option>
                     {prMeta.departments.map((d) => (
                       <option key={d.id} value={d.id}>{d.name}</option>
@@ -376,6 +530,7 @@ export default function PurchaseOrderForm() {
               icon={<FiBox />}
               title="Products"
               action={
+                prefill ? undefined : (
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
@@ -385,9 +540,19 @@ export default function PurchaseOrderForm() {
                     <FiPlus size={12} /> Add Product
                   </button>
                 </div>
+                )
               }
             >
-              {!company && <p className="mb-2 text-[12px] text-[#777777] dark:text-slate-400">Choose the company first: its catalogue lists the products.</p>}
+              {!company && !prefill && (
+                <p className="mb-2 text-[12px] text-[#777777] dark:text-slate-400">Choose the company first: its catalogue lists the products.</p>
+              )}
+              {quote && (
+                <p className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-[#555555] dark:bg-[#0b2034] dark:text-slate-300">
+                  {heldTo
+                    ? `Prices are from ${quote.vendor_name}'s quotation ${quote.quotation_number} (${quote.version_label || "Original"}). To change them, record a revision on the Procurement Desk.`
+                    : `${quote.vendor_name}'s quotation ${quote.quotation_number} has expired. Its prices are filled in to start from; what you save is recorded as its revision.`}
+                </p>
+              )}
               {catalogueError && <p role="alert" className="mb-2 text-[12px] text-rose-600">{catalogueError}</p>}
               <div className={`hidden gap-2 px-[9px] pb-1.5 text-[11px] text-[#777777] md:grid dark:text-slate-400 ${LINE_GRID}`}>
                 <span>Product *</span>
@@ -402,12 +567,17 @@ export default function PurchaseOrderForm() {
               <ol className="space-y-2">
                 {lines.map((line, index) => {
                   const n = index + 1;
+                  const fromPr = line.requisition_item_id !== null;
+                  const quoted = quotedLine(line);
+                  const fixed = Boolean(heldTo);
                   return (
                     <li key={line.key} className="rounded-lg border border-[#ececec] p-2 dark:border-[#17304a]">
                       <div className={`grid grid-cols-2 items-end gap-2 ${LINE_GRID}`}>
                         <div className="col-span-2 md:col-span-1">
                           <span className={`${LINE_LABEL} md:sr-only`}>Product {n} *</span>
-                          {line.custom ? (
+                          {fromPr ? (
+                            <p className="truncate py-1.5 text-[12px] font-medium text-[#141414] dark:text-white">{line.product_name}</p>
+                          ) : line.custom ? (
                             <input
                               aria-label={`Product ${n}`}
                               className={CELL}
@@ -429,23 +599,59 @@ export default function PurchaseOrderForm() {
                         </div>
                         <label className="block">
                           <span className={`${LINE_LABEL} md:sr-only`}>Qty *</span>
-                          <input type="number" min="0" step="any" inputMode="decimal" className={CELL} value={line.quantity} onChange={(e) => setLine(line.key, { quantity: e.target.value })} />
+                          <input
+                            type="number"
+                            min="0"
+                            max={line.max_quantity ?? undefined}
+                            step="any"
+                            inputMode="decimal"
+                            readOnly={fixed}
+                            className={CELL}
+                            value={quoted ? String(quoted.quantity) : line.quantity}
+                            onChange={(e) => setLine(line.key, { quantity: e.target.value })}
+                          />
                         </label>
                         <label className="block">
                           <span className={`${LINE_LABEL} md:sr-only`}>Unit</span>
-                          <input className={CELL} value={line.uom} onChange={(e) => setLine(line.key, { uom: e.target.value })} />
+                          <input className={CELL} value={line.uom} readOnly={fromPr} onChange={(e) => setLine(line.key, { uom: e.target.value })} />
                         </label>
                         <label className="block">
                           <span className={`${LINE_LABEL} md:sr-only`}>Rate (₹) *</span>
-                          <input type="number" min="0" step="any" inputMode="decimal" placeholder="Per unit" className={CELL} value={line.unit_rate} onChange={(e) => setLine(line.key, { unit_rate: e.target.value })} />
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            inputMode="decimal"
+                            placeholder={fixed && !quoted ? "Not quoted" : "Per unit"}
+                            readOnly={fixed}
+                            className={CELL}
+                            value={quoted ? String(quoted.unit_rate) : fixed ? "" : line.unit_rate}
+                            onChange={(e) => setLine(line.key, { unit_rate: e.target.value })}
+                          />
                         </label>
                         <label className="block">
                           <span className={`${LINE_LABEL} md:sr-only`}>Disc %</span>
-                          <input type="number" min="0" max="100" step="any" inputMode="decimal" className={CELL} value={line.discount_percent} onChange={(e) => setLine(line.key, { discount_percent: e.target.value })} />
+                          <input
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="any"
+                            inputMode="decimal"
+                            readOnly={fixed}
+                            className={CELL}
+                            value={fixed ? "" : line.discount_percent}
+                            placeholder={quoted && quoted.discount_amount ? money(quoted.discount_amount) : undefined}
+                            onChange={(e) => setLine(line.key, { discount_percent: e.target.value })}
+                          />
                         </label>
                         <label className="block">
                           <span className={`${LINE_LABEL} md:sr-only`}>GST %</span>
-                          <select className={CELL} value={line.gst_rate} onChange={(e) => setLine(line.key, { gst_rate: e.target.value })}>
+                          <select
+                            className={CELL}
+                            value={quoted ? String(quoted.gst_rate) : line.gst_rate}
+                            disabled={fixed}
+                            onChange={(e) => setLine(line.key, { gst_rate: e.target.value })}
+                          >
                             {gstRates.map((g) => (
                               <option key={g} value={String(g)}>{g}%</option>
                             ))}
@@ -453,7 +659,7 @@ export default function PurchaseOrderForm() {
                         </label>
                         <p className="self-center text-right text-[12px] font-medium tabular-nums text-[#141414] dark:text-white">
                           <span className={`${LINE_LABEL} md:sr-only`}>Total</span>
-                          {money(figures(line).total)}
+                          {money(figures(line, quoted).total)}
                         </p>
                         <button
                           type="button"
@@ -472,13 +678,25 @@ export default function PurchaseOrderForm() {
                             {line.hsn ? `, HSN ${line.hsn}` : ""}
                           </span>
                         )}
-                        <button
-                          type="button"
-                          className={LINK}
-                          onClick={() => setLine(line.key, { custom: !line.custom, sku: "", product_name: "", hsn: "" })}
-                        >
-                          {line.custom ? "Pick from the catalogue instead" : "Item not in the catalogue?"}
-                        </button>
+                        {fromPr && line.max_quantity !== null && (
+                          <span className="text-[11px] text-[#777777] dark:text-slate-400">
+                            Requisition asks for {line.max_quantity} {line.uom}
+                          </span>
+                        )}
+                        {fixed && !quoted && (
+                          <span role="alert" className="text-[11px] text-rose-600">
+                            {heldTo?.vendor_name} did not quote for this. Remove it, or choose another vendor.
+                          </span>
+                        )}
+                        {!fromPr && (
+                          <button
+                            type="button"
+                            className={LINK}
+                            onClick={() => setLine(line.key, { custom: !line.custom, sku: "", product_name: "", hsn: "" })}
+                          >
+                            {line.custom ? "Pick from the catalogue instead" : "Item not in the catalogue?"}
+                          </button>
+                        )}
                       </div>
                     </li>
                   );

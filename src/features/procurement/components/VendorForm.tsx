@@ -27,6 +27,7 @@ import {
   type IfscBranch,
   type Vendor,
 } from "../api/procurement.api";
+import PaymentTermsFields, { EMPTY_TERMS, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
 import { AttachmentsField } from "./shared";
 
 const LABEL = "mb-1.5 block";
@@ -140,6 +141,18 @@ export default function VendorForm({ existing }: { existing?: Vendor | null }) {
   const router = useRouter();
   const { addToast } = useUIStore();
   const [form, setForm] = useState<Form>(() => fromVendor(existing));
+  /* The usual payment terms, chosen as on a PO; a new PO to this vendor
+     starts from them. */
+  const [terms, setTerms] = useState<TermsValue>(() =>
+    existing?.payment_term_type
+      ? {
+          payment_term_type: existing.payment_term_type,
+          advance_percent: existing.advance_percent != null ? String(existing.advance_percent) : EMPTY_TERMS.advance_percent,
+          credit_days: existing.credit_days != null ? String(existing.credit_days) : "",
+          payment_mode: existing.payment_mode || EMPTY_TERMS.payment_mode,
+        }
+      : EMPTY_TERMS,
+  );
   const [docs, setDocs] = useState<Docs>(existing?.documents || {});
   const [saving, setSaving] = useState<"draft" | "submit" | null>(null);
 
@@ -222,9 +235,13 @@ export default function VendorForm({ existing }: { existing?: Vendor | null }) {
       setGstTouched(true);
       return addToast(`GSTIN: ${gstSaveProblem}`, "error");
     }
+    const termsIssue = terms.payment_term_type ? termsProblem(terms) : null;
+    if (termsIssue) return addToast(termsIssue, "error");
     const payload = {
       ...form,
       credit_days: form.credit_days === "" ? null : Number(form.credit_days),
+      // Chosen terms replace the old free text and credit days on the server.
+      ...termsPayload(terms),
       lead_time_days: form.lead_time_days === "" ? null : Number(form.lead_time_days),
       product_categories: form.product_categories,
       brands: list(form.brands),
@@ -444,8 +461,15 @@ export default function VendorForm({ existing }: { existing?: Vendor | null }) {
 
           <FormSectionBlock icon={<FiFileText />} title="Commercial Terms">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {input("payment_terms", "Payment Terms")}
-              {input("credit_days", "Credit Days", { type: "number", min: 0 })}
+              <div className="sm:col-span-2 lg:col-span-3">
+                <PaymentTermsFields value={terms} onChange={setTerms} idPrefix="v-terms" required={false} />
+                {!terms.payment_term_type && form.payment_terms && (
+                  <p className="mt-1.5 text-[11px] text-[#777777] dark:text-slate-400">
+                    On record as: {form.payment_terms}
+                    {form.credit_days ? `, ${form.credit_days} credit days` : ""}. Choose the terms to replace it.
+                  </p>
+                )}
+              </div>
               {input("lead_time_days", "Delivery Lead Time (days)", { type: "number", min: 0 })}
               {input("freight_terms", "Freight Terms")}
               <div className="sm:col-span-2">{input("warranty_terms", "Warranty Terms")}</div>

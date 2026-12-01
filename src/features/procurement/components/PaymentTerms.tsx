@@ -88,6 +88,7 @@ export default function PaymentTermsFields({
   meta,
   total,
   idPrefix = "terms",
+  required = true,
 }: {
   value: TermsValue;
   onChange: (value: TermsValue) => void;
@@ -95,6 +96,8 @@ export default function PaymentTermsFields({
   /** The PO total, for the instalment preview. */
   total?: number;
   idPrefix?: string;
+  /** False where terms are optional (a vendor's usual terms). */
+  required?: boolean;
 }) {
   const terms = meta?.payment_terms?.length ? meta.payment_terms : FALLBACK_TERMS;
   const dayOptions = meta?.credit_day_options || FALLBACK_DAYS;
@@ -109,14 +112,14 @@ export default function PaymentTermsFields({
     <div className="space-y-3">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label className={LABEL} htmlFor={`${idPrefix}-type`}>Payment terms *</label>
+          <label className={LABEL} htmlFor={`${idPrefix}-type`}>Payment terms{required ? " *" : ""}</label>
           <select
             id={`${idPrefix}-type`}
             className={INPUT}
             value={kind}
             onChange={(e) => set({ payment_term_type: e.target.value, credit_days: "" })}
           >
-            <option value="">Choose</option>
+            <option value="">{required ? "Choose" : "Not set"}</option>
             {terms.map((t) => (
               <option key={t.value} value={t.value}>{t.label}</option>
             ))}

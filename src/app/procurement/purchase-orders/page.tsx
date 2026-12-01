@@ -3,11 +3,15 @@
 /**
  * Purchase Orders: every PO raised from an approved vendor selection, by
  * status. Needs purchase_order.read; the server refuses the list otherwise.
+ *
+ * Two views under one KPI row: Orders (the list) and Calendar (every PO
+ * instalment on its due date, to fill in and submit to accounts).
+ * ?view=calendar opens the calendar.
  */
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { FiPlus } from "react-icons/fi";
 
 import { ListPage, ListPageHeader, ListToolbar, PrimaryAction, TableCard } from "@/components/crm/ListPageShell";
@@ -15,7 +19,9 @@ import Pagination from "@/components/crm/Pagination";
 import QueueTabs from "@/components/crm/QueueTabs";
 import { hasPermission } from "@/features/auth/utils/permissions";
 import { errorDetail, getPurchaseOrdersApi, type PurchaseOrder, type PurchaseOrderSummary } from "@/features/procurement/api/procurement.api";
+import PaymentCalendar from "@/features/procurement/components/PaymentCalendar";
 import PurchaseOrderKpis from "@/features/procurement/components/PurchaseOrderKpis";
+import ViewSwitch from "@/features/procurement/components/ViewSwitch";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, ProcStatus, day, money } from "@/features/procurement/components/shared";
 
@@ -64,8 +70,24 @@ const COLUMNS: Column<PurchaseOrder>[] = [
   { header: "Status", primary: true, cell: (po) => <ProcStatus status={po.status} /> },
 ];
 
+type View = "orders" | "calendar";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "orders", label: "Orders" },
+  { value: "calendar", label: "Calendar" },
+];
+
+/* useSearchParams needs a Suspense boundary in the App Router. */
 export default function PurchaseOrdersPage() {
+  return (
+    <Suspense fallback={null}>
+      <PurchaseOrders />
+    </Suspense>
+  );
+}
+
+function PurchaseOrders() {
   const router = useRouter();
+  const view: View = useSearchParams().get("view") === "calendar" ? "calendar" : "orders";
   const canRaise = hasPermission("purchase_order.manage") && hasPermission("procurement.manage");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -114,8 +136,26 @@ export default function PurchaseOrdersPage() {
 
   return (
     <ListPage>
-      <ListPageHeader title="Purchase Orders" refreshing={loading} onRefresh={load} />
+      <ListPageHeader
+        title="Purchase Orders"
+        refreshing={loading}
+        onRefresh={load}
+        actions={
+          <ViewSwitch
+            label="Purchase Orders view"
+            views={VIEWS}
+            active={view}
+            href={(v) => (v === "calendar" ? "/procurement/purchase-orders?view=calendar" : "/procurement/purchase-orders")}
+          />
+        }
+      />
       <PurchaseOrderKpis summary={summary} />
+
+      {view === "calendar" ? (
+        /* Paying an instalment changes Paid and Overdue above. */
+        <PaymentCalendar title={false} onChanged={() => load().catch(() => {})} />
+      ) : (
+      <>
       {/* New Purchase Order opens the form; POs from compared quotations
           are still raised on the Procurement Desk. */}
       <ListToolbar
@@ -158,6 +198,8 @@ export default function PurchaseOrdersPage() {
           noun="purchase orders"
         />
       </TableCard>
+      </>
+      )}
     </ListPage>
   );
 }
