@@ -256,3 +256,57 @@ export const putProductInStockApi = async (payload: {
   const { data } = await api.post("/api/v1/stock/product-stock", payload, QUIET);
   return data.data;
 };
+
+/* ------------------------------------------------------------------ */
+/* Stock Out: Returned to Vendors and Written Off                      */
+/* ------------------------------------------------------------------ */
+
+export type StockOutKind = "returned" | "written_off";
+export type StockOutStage = "out" | "pending";
+
+/** One line of a vendor return or a write-off. */
+export interface StockOutLine {
+  document_id: number;
+  doc_number: string;
+  status: string;
+  line_id: number;
+  sku: string;
+  product_name?: string | null;
+  quantity: number;
+  unit_cost?: number | null;
+  value?: number | null;
+  serials: string[];
+  stock_status?: string | null;
+  warehouse_name?: string | null;
+  movement_date?: string | null;
+  reason_code?: string | null;
+  reason?: string | null;
+  grn_id?: number | null;
+  grn_number?: string | null;
+  supplier_name?: string | null;
+  created_by_name?: string | null;
+  approved_by_name?: string | null;
+  posted_at?: string | null;
+  submitted_at?: string | null;
+}
+
+export interface StockOutSummary {
+  units: number;
+  value: number;
+  documents: number;
+  lines: number;
+  /** Posted lines with no cost: left out of the value. */
+  unpriced_lines: number;
+  pending_documents: number;
+  pending_lines: number;
+  pending_units: number;
+  top_reason: { code: string; units: number } | null;
+}
+
+export const getStockOutDocumentsApi = async (
+  kind: StockOutKind,
+  params: { stage: StockOutStage; search?: string; page: number; size: number },
+): Promise<{ data: StockOutLine[]; total: number; summary: StockOutSummary }> => {
+  const { data } = await api.get(`/api/v1/stock/out/${kind}`, { ...QUIET, params: clean({ ...params }) });
+  return { data: data.data, total: data.total, summary: data.summary };
+};

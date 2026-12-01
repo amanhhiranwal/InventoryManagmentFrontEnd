@@ -5,6 +5,8 @@
  *
  *   Issued Units     unit by unit: which serial, for which order, who sent
  *                    it. Orders themselves go out from the Logistics desk.
+ *   Returned to Vendors  vendor returns against a GRN.
+ *   Written Off      stock adjustments out (damage, loss, expiry...).
  *   Dispatch Orders  only once the stock ledger is live: reserve, pick,
  *                    pack and commit (the one moment stock goes out). Until
  *                    then Logistics sends orders out and this view stays
@@ -23,12 +25,15 @@ import { hasPermission } from "@/features/auth/utils/permissions";
 import IssuedUnits from "@/features/inventory/components/IssuedUnits";
 import { getLedgerLiveApi } from "@/features/stock/api/dispatch.api";
 import DispatchOrders from "@/features/stock/components/DispatchOrders";
+import StockOutDocuments from "@/features/stock/components/StockOutDocuments";
 import { errorText } from "@/features/stock/components/stockUi";
 
-type View = "dispatch" | "issued";
+type View = "dispatch" | "issued" | "returned" | "written_off";
 
 const VIEWS: { value: View; label: string; permission: string; ledgerOnly?: boolean }[] = [
   { value: "issued", label: "Issued Units", permission: "stock_out.read" },
+  { value: "returned", label: "Returned to Vendors", permission: "stock_out.read" },
+  { value: "written_off", label: "Written Off", permission: "stock_out.read" },
   { value: "dispatch", label: "Dispatch Orders", permission: "dispatch.read", ledgerOnly: true },
 ];
 
@@ -89,7 +94,7 @@ function StockOut() {
   /* The same segmented switch as the dashboard's Monthly / Yearly. */
   const switcher =
     allowed.length > 1 ? (
-      <div role="tablist" aria-label="Stock Out view" className="-mt-2 inline-flex w-fit rounded-lg border border-[#E2E8F0] bg-white p-1 dark:border-[#17304a] dark:bg-[#071929]">
+      <div role="tablist" aria-label="Stock Out view" className="-mt-2 inline-flex w-fit max-w-full overflow-x-auto rounded-lg border border-[#E2E8F0] bg-white p-1 dark:border-[#17304a] dark:bg-[#071929]">
         {allowed.map((v) => (
           <button
             key={v.value}
@@ -97,7 +102,7 @@ function StockOut() {
             role="tab"
             aria-selected={view === v.value}
             onClick={() => router.replace(`/inventory/stock-out?view=${v.value}`)}
-            className={`rounded-md px-4 py-1.5 text-[13px] transition ${
+            className={`whitespace-nowrap rounded-md px-4 py-1.5 text-[13px] transition ${
               view === v.value
                 ? "bg-[#F1F5F9] font-semibold text-[#233353] dark:bg-[#0d2336] dark:text-white"
                 : "text-[#777777] hover:text-[#233353] dark:text-slate-400"
@@ -111,7 +116,13 @@ function StockOut() {
 
   return (
     <ListPage>
-      {view === "dispatch" ? <DispatchOrders switcher={switcher} /> : <IssuedUnits switcher={switcher} />}
+      {view === "dispatch" ? (
+        <DispatchOrders switcher={switcher} />
+      ) : view === "returned" || view === "written_off" ? (
+        <StockOutDocuments key={view} kind={view} switcher={switcher} />
+      ) : (
+        <IssuedUnits switcher={switcher} />
+      )}
     </ListPage>
   );
 }
