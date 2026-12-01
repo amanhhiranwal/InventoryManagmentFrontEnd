@@ -14,7 +14,10 @@ export interface GrnLine {
   po_item_id?: number | null;
   /** A customer return: the dispatch line the goods went out on. */
   dispatch_line_id?: number | null;
-  sku: string;
+  /** Empty on a non-stock line. */
+  sku: string | null;
+  /** Received against its PO line but not stocked (not in the catalogue). */
+  non_stock?: boolean;
   description?: string | null;
   uom?: string | null;
   qty_ordered?: number | null;
@@ -119,7 +122,8 @@ export interface ReturnableDispatch {
 export interface GrnSaveLine {
   po_item_id?: number | null;
   dispatch_line_id?: number | null;
-  sku: string;
+  sku?: string | null;
+  non_stock?: boolean;
   description?: string | null;
   uom?: string | null;
   qty_ordered?: number | null;
@@ -190,6 +194,19 @@ export const getReceivableOrdersApi = async (warehouseId: string, search?: strin
 export const getReturnableDispatchesApi = async (warehouseId: string, search?: string): Promise<ReturnableDispatch[]> => {
   const { data } = await api.get("/api/v1/grn/dispatches", { ...QUIET, params: clean({ warehouse_id: warehouseId, search }) });
   return data.data || [];
+};
+
+/** A PO line's product added to the warehouse company's catalogue. */
+export const addCatalogueProductApi = async (payload: {
+  warehouse_id: string;
+  name: string;
+  unit: string;
+  hsn?: string | null;
+  category?: string | null;
+  specification?: string | null;
+}): Promise<{ sku: string; name: string; unit: string; category: string }> => {
+  const { data } = await api.post("/api/v1/grn/catalogue-products", payload, QUIET);
+  return data.data;
 };
 
 export const createGrnApi = async (payload: GrnSave): Promise<Grn> => {

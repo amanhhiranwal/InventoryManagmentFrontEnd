@@ -35,7 +35,7 @@ export default function GrnQualityCheck({ grn, onPosted }: { grn: Grn; onPosted:
   const [posting, setPosting] = useState(false);
   const [decisions, setDecisions] = useState<Record<number, Decision>>(() =>
     Object.fromEntries(
-      grn.lines.map((l) => [l.id, { accepted: String(l.qty_received), damaged: "", serials: "", remarks: l.remarks || "" }]),
+      grn.lines.filter((l) => !l.non_stock).map((l) => [l.id, { accepted: String(l.qty_received), damaged: "", serials: "", remarks: l.remarks || "" }]),
     ),
   );
 
@@ -44,7 +44,8 @@ export default function GrnQualityCheck({ grn, onPosted }: { grn: Grn; onPosted:
 
   const post = async () => {
     const lines = [];
-    for (const line of grn.lines) {
+    // Non-stock lines never entered quarantine: nothing to inspect.
+    for (const line of grn.lines.filter((l) => !l.non_stock)) {
       const d = decisions[line.id];
       const accepted = d.accepted.trim() === "" ? null : Number(d.accepted);
       const damaged = d.damaged.trim() === "" ? 0 : Number(d.damaged);
@@ -88,7 +89,7 @@ export default function GrnQualityCheck({ grn, onPosted }: { grn: Grn; onPosted:
         accepted goods available and sets rejected and damaged goods apart, where they cannot be sold.
       </p>
       <div className="space-y-3">
-        {grn.lines.map((line) => {
+        {grn.lines.filter((l) => !l.non_stock).map((line) => {
           const d = decisions[line.id];
           const accepted = Number(d.accepted);
           const damaged = Number(d.damaged || 0);

@@ -22,6 +22,7 @@ import {
   downloadPurchaseOrderPdfApi,
   errorDetail,
   getPaymentDetailApi,
+  poPdfUnavailable,
   type PaymentDetail,
   type PaymentInstalment,
 } from "@/features/procurement/api/procurement.api";
@@ -59,7 +60,11 @@ export default function PaymentDetailPage() {
 
   const po = p.purchase_order;
   const downloadPo = (
-    <DownloadButton label="Download PO" download={() => downloadPurchaseOrderPdfApi(po.id, po.po_number)} />
+    <DownloadButton
+      label="Download PO"
+      download={() => downloadPurchaseOrderPdfApi(po.id, po.po_number)}
+      unavailable={poPdfUnavailable(po.status)}
+    />
   );
   const target = { ...p, purchase_order_id: po.id, po_number: po.po_number, vendor_name: po.vendor_name };
 

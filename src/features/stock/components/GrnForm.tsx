@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { FiInfo, FiPackage, FiPlus, FiTrash2 } from "react-icons/fi";
 
 import Button from "@/components/ui/Button";
+import Modal from "@/components/ui/Modal";
+import { getCategoryGroupsApi } from "@/features/inventory/api/inventory.api";
 import { MyWarehouse } from "@/features/locations/api/locations.api";
 import { CatalogueProduct, getStockCatalogueApi } from "@/features/stock/api/stock.api";
 import {
@@ -12,6 +14,7 @@ import {
   GrnType,
   ReceivableOrder,
   ReturnableDispatch,
+  addCatalogueProductApi,
   createGrnApi,
   getReceivableOrdersApi,
   getReturnableDispatchesApi,
@@ -35,6 +38,8 @@ interface Line {
   /** A customer return against a dispatch: the line that went out. */
   dispatch_line_id: number | null;
   sku: string;
+  /** Received against the PO but not stocked: not in the catalogue. */
+  non_stock: boolean;
   description: string;
   uom: string;
   qty_ordered: string;
@@ -51,6 +56,7 @@ const blank = (): Line => ({
   po_item_id: null,
   dispatch_line_id: null,
   sku: "",
+  non_stock: false,
   description: "",
   uom: "",
   qty_ordered: "",
@@ -93,7 +99,8 @@ export default function GrnForm({
           key: `e${l.id}`,
           po_item_id: l.po_item_id ?? null,
           dispatch_line_id: l.dispatch_line_id ?? null,
-          sku: l.sku,
+          sku: l.sku || "",
+          non_stock: Boolean(l.non_stock),
           description: l.description || "",
           uom: l.uom || "",
           qty_ordered: l.qty_ordered === null || l.qty_ordered === undefined ? "" : String(l.qty_ordered),
@@ -109,6 +116,42 @@ export default function GrnForm({
   const [catalogue, setCatalogue] = useState<CatalogueProduct[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState<"draft" | "qc" | null>(null);
+  /* Adding a PO line's product to the catalogue, from its line. */
+  const [adding, setAdding] = useState<{ key: string; name: string; unit: string; hsn: string; category: string; spec: string } | null>(null);
+  const [groups, setGroups] = useState<string[]>([]);
+  const [addingBusy, setAddingBusy] = useState(false);
+
+  const startAdding = (line: Line) => {
+    setAdding({ key: line.key, name: line.description, unit: line.uom || "Nos", hsn: "", category: "", spec: "" });
+    if (!groups.length)
+      getCategoryGroupsApi()
+        .then((rows) => setGroups(rows.map((g) => g.name)))
+        .catch(() => setGroups([]));
+  };
+
+  const addToCatalogue = async () => {
+    if (!adding || !warehouseId) return;
+    if (adding.name.trim().length < 2) return addToast("Enter the product's name.", "warning");
+    setAddingBusy(true);
+    try {
+      const product = await addCatalogueProductApi({
+        warehouse_id: warehouseId,
+        name: adding.name.trim(),
+        unit: adding.unit.trim() || "Nos",
+        hsn: adding.hsn.trim() || null,
+        category: adding.category || null,
+        specification: adding.spec.trim() || null,
+      });
+      setCatalogue((current) => [...current, { sku: product.sku, name: product.name, unit: product.unit, has_serials: false }]);
+      update(adding.key, { sku: product.sku, non_stock: false, uom: product.unit });
+      addToast(`${product.name} added to the catalogue as ${product.sku}.`, "success");
+      setAdding(null);
+    } catch (err: unknown) {
+      addToast(errorText(err, "Could not add the product to the catalogue."), "error");
+    } finally {
+      setAddingBusy(false);
+    }
+  };
 
   /* What can be received here: this warehouse's company's open POs and its
      product catalogue. */
@@ -167,6 +210,7 @@ export default function GrnForm({
             po_item_id: null,
             dispatch_line_id: l.id,
             sku: l.sku.toUpperCase(),
+            non_stock: false,
             description: l.product_name || "",
             uom: "",
             qty_ordered: String(l.qty_dispatched),
@@ -201,6 +245,7 @@ export default function GrnForm({
               po_item_id: i.po_item_id,
               dispatch_line_id: null,
               sku: (i.sku || "").toUpperCase(),
+              non_stock: false,
               description: i.product_name || i.description || "",
               uom: i.uom || "",
               qty_ordered: String(i.qty_ordered),
@@ -234,12 +279,14 @@ export default function GrnForm({
       const back = linked ? returnable(line) : null;
       if (back !== null && received > back)
         return addToast(`${label}: only ${back} can still come back on ${dispatch?.do_number}.`, "warning");
-      if (!line.sku.trim()) return addToast(`${label}: choose the product from the catalogue.`, "warning");
+      if (!line.non_stock && !line.sku.trim())
+        return addToast(`${label}: choose the product from the catalogue, add it, or receive it as non-stock.`, "warning");
       const ordered = line.qty_ordered.trim() === "" ? null : Number(line.qty_ordered);
       payloadLines.push({
         po_item_id: type === "PURCHASE" ? line.po_item_id : null,
         dispatch_line_id: linked ? line.dispatch_line_id : null,
-        sku: line.sku.trim().toUpperCase(),
+        sku: line.non_stock ? null : line.sku.trim().toUpperCase(),
+        non_stock: line.non_stock,
         description: line.description.trim() || null,
         uom: line.uom.trim() || null,
         qty_ordered: type === "PURCHASE" || linked ? null : ordered,
@@ -490,20 +537,48 @@ export default function GrnForm({
                     {lines.map((line, index) => (
                       <tr key={line.key} className="align-top">
                         <td className="px-2 py-3 text-[#777777]">{index + 1}</td>
-                        <td className="min-w-[240px] px-2 py-2">
-                          <input
-                            list="grn-catalogue"
-                            aria-label={`Product for line ${index + 1}`}
-                            disabled={linked}
-                            className={FIELD}
-                            placeholder="Search the catalogue"
-                            value={line.sku}
-                            onChange={(e) => update(line.key, { sku: e.target.value })}
-                          />
+                        <td className="min-w-[260px] px-2 py-2">
+                          {line.non_stock ? (
+                            <p className="rounded-lg border border-dashed border-[#cccccc] px-3 py-2 text-[12px] text-[#555555] dark:border-[#17304a] dark:text-slate-300">
+                              Non-stock: received against the PO, not added to stock
+                            </p>
+                          ) : (
+                            <input
+                              list="grn-catalogue"
+                              aria-label={`Product for line ${index + 1}`}
+                              disabled={linked}
+                              className={FIELD}
+                              placeholder="Search the catalogue"
+                              value={line.sku}
+                              onChange={(e) => update(line.key, { sku: e.target.value })}
+                            />
+                          )}
                           <span className="mt-1 block truncate text-[11px] text-[#777777]">
                             {line.description || productBySku.get(line.sku.trim().toUpperCase())?.name ||
                               (line.sku ? "Not in this company's catalogue" : "")}
                           </span>
+                          {/* A PO line bought without a catalogue product: add one, or take it in as non-stock. */}
+                          {type === "PURCHASE" && line.po_item_id !== null && !productBySku.has(line.sku.trim().toUpperCase()) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+                              {!line.non_stock && (
+                                <button
+                                  type="button"
+                                  onClick={() => startAdding(line)}
+                                  className="font-medium text-[#233353] hover:underline dark:text-sky-300"
+                                >
+                                  + Add to catalogue
+                                </button>
+                              )}
+                              <label className="flex items-center gap-1.5 text-[#555555] dark:text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={line.non_stock}
+                                  onChange={(e) => update(line.key, { non_stock: e.target.checked, sku: e.target.checked ? "" : line.sku })}
+                                />
+                                Receive as non-stock
+                              </label>
+                            </div>
+                          )}
                         </td>
                         <td className="px-2 py-2 text-right">
                           {type === "PURCHASE" || linked ? (
@@ -588,6 +663,51 @@ export default function GrnForm({
 
         <GrnProcess status={editing?.status || "DRAFT"} poChosen={type !== "PURCHASE" || !!poId} poNumber={po?.po_number || editing?.po_number} />
       </div>
+
+      <Modal isOpen={adding !== null} onClose={() => !addingBusy && setAdding(null)} title="Add to the catalogue" size="md">
+        {adding && (
+          <div className="space-y-3">
+            <p className="text-[12px] text-[#777777]">
+              Adds the product to {warehouse?.company_name || "this company"}&apos;s catalogue, so this line can be received into stock.
+            </p>
+            <label className="block space-y-1">
+              <span className={LABEL}>Product name *</span>
+              <input className={FIELD} value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} autoFocus />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className={LABEL}>Unit *</span>
+                <input className={FIELD} value={adding.unit} onChange={(e) => setAdding({ ...adding, unit: e.target.value })} />
+              </label>
+              <label className="block space-y-1">
+                <span className={LABEL}>HSN</span>
+                <input className={FIELD} value={adding.hsn} onChange={(e) => setAdding({ ...adding, hsn: e.target.value })} />
+              </label>
+            </div>
+            <label className="block space-y-1">
+              <span className={LABEL}>Category</span>
+              <select className={FIELD} value={adding.category} onChange={(e) => setAdding({ ...adding, category: e.target.value })}>
+                <option value="">General</option>
+                {groups.filter((g) => g !== "General").map((g) => (
+                  <option key={g} value={g}>{g}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className={LABEL}>Specification</span>
+              <input className={FIELD} value={adding.spec} onChange={(e) => setAdding({ ...adding, spec: e.target.value })} />
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="outline" size="sm" onClick={() => setAdding(null)} disabled={addingBusy}>
+                Cancel
+              </Button>
+              <Button size="sm" onClick={addToCatalogue} disabled={addingBusy}>
+                {addingBusy ? "Adding..." : "Add to catalogue"}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

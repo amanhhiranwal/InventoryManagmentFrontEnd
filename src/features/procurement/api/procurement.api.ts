@@ -1005,6 +1005,15 @@ export const purchaseOrderActionApi = async (id: number, action: string, remarks
     data: PurchaseOrder;
     message: string;
   };
+/** A PO has a PDF only once approved; the server refuses it before that. */
+const PDF_READY = ["APPROVED", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "FULLY_RECEIVED", "CLOSED"];
+/** Why this PO's PDF cannot be downloaded yet, or undefined when it can. */
+export const poPdfUnavailable = (status: string) =>
+  PDF_READY.includes(status)
+    ? undefined
+    : status === "CANCELLED"
+      ? "This PO is cancelled, so it has no PDF."
+      : "The PO's PDF can be downloaded once the PO is approved.";
 export const downloadPurchaseOrderPdfApi = async (id: number, number: string) => {
   const response = await api.get(`/api/v1/purchase-orders/${id}/pdf`, { responseType: "blob", timeout: 60000 });
   const url = URL.createObjectURL(response.data as Blob);

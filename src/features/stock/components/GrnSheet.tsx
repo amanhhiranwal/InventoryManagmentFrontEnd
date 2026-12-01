@@ -118,7 +118,7 @@ export default function GrnSheet({ grn, letterhead }: { grn: Grn; letterhead: Le
             {grn.lines.map((line) => (
               <tr key={line.id} style={{ height: 36 }}>
                 <td className={`${CELL} ${CALIBRI} text-center text-[11pt]`}>{line.line_no}</td>
-                <td className={item}>{line.sku || "N/A"}</td>
+                <td className={item}>{line.non_stock ? "Non-stock" : line.sku || "N/A"}</td>
                 <td className={item}>
                   {line.description}
                   {line.serials.length > 0 && <span className="block font-normal">S/N: {line.serials.join(", ")}</span>}
