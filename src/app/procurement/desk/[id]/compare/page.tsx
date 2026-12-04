@@ -4,13 +4,14 @@
  * Quotation comparison for one requisition: the latest quotation from each
  * vendor side by side, line by line, with the lowest rate, lowest landed
  * cost, fastest delivery and deviations flagged by the server. The page
- * only flags - procurement picks the vendor by creating the purchase order
- * from that vendor's quotation, for the lines it will supply, with the
- * payment terms. The PO then goes for approval by amount.
+ * only flags - procurement then picks a vendor for each item, and one
+ * purchase order per vendor is generated, each with its own payment,
+ * delivery, warranty and transport terms. Each PO then goes for approval
+ * by amount.
  */
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { FiArrowLeft, FiDownload } from "react-icons/fi";
 
@@ -19,20 +20,13 @@ import {
   getComparisonApi,
   getProcurementMetaApi,
   getWorkspaceApi,
-  createPurchaseOrderApi,
   type Comparison,
   type ComparisonColumn,
   type ProcurementMeta,
   type Workspace,
 } from "@/features/procurement/api/procurement.api";
-import PaymentTermsFields, {
-  EMPTY_TERMS,
-  termsPayload,
-  termsProblem,
-  type TermsValue,
-} from "@/features/procurement/components/PaymentTerms";
-import { Empty, ErrorState, INPUT, LABEL, Loading, Panel, ProcStatus, day, money } from "@/features/procurement/components/shared";
-import { useUIStore } from "@/lib/store/ui.store";
+import { Empty, ErrorState, Loading, Panel, day, money } from "@/features/procurement/components/shared";
+import VendorWisePurchaseOrders from "@/features/procurement/components/VendorWisePurchaseOrders";
 
 const FLAG = "rounded px-1.5 py-0.5 text-[10px] font-semibold";
 
@@ -73,19 +67,12 @@ const csvCell = (value: unknown) => {
 
 export default function ComparisonPage() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
-  const { addToast } = useUIStore();
 
   const [ws, setWs] = useState<Workspace | null>(null);
   const [cmp, setCmp] = useState<Comparison | null>(null);
   const [meta, setMeta] = useState<ProcurementMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const [quotationId, setQuotationId] = useState<number | null>(null);
-  const [itemIds, setItemIds] = useState<number[]>([]);
-  const [terms, setTerms] = useState<TermsValue>(EMPTY_TERMS);
-  const [remarks, setRemarks] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setError(null);
@@ -105,16 +92,6 @@ export default function ComparisonPage() {
 
   /** Lines already on a live PO cannot go on another. */
   const covered = useMemo(() => new Set(ws?.ordered_item_ids || []), [ws]);
-
-  /* Choosing a vendor ticks the lines it quoted that are still open. */
-  const choose = (qid: number) => {
-    setQuotationId(qid);
-    setItemIds(
-      (cmp?.rows || [])
-        .filter((row) => row.quotes[String(qid)] && !covered.has(row.requisition_item_id))
-        .map((row) => row.requisition_item_id),
-    );
-  };
 
   const exportCsv = () => {
     if (!cmp) return;
@@ -137,35 +114,13 @@ export default function ComparisonPage() {
     URL.revokeObjectURL(url);
   };
 
-  const submit = async () => {
-    if (!cmp || !quotationId) return;
-    const problem = termsProblem(terms);
-    if (problem) return addToast(problem, "error");
-    setBusy(true);
-    try {
-      const answer = await createPurchaseOrderApi({
-        quotation_id: quotationId,
-        requisition_item_ids: itemIds,
-        ...termsPayload(terms),
-        remarks: remarks.trim() || undefined,
-      });
-      addToast(answer.message || "Purchase order created.", "success");
-      router.push(`/procurement/purchase-orders/${answer.data.id}`);
-    } catch {
-      /* reported by the API client; the form keeps its input */
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (error) return <ErrorState text={error} onRetry={load} />;
   if (!ws || !cmp) return <Loading text="Comparing quotations..." />;
 
   const manage = Boolean(meta?.permissions?.["procurement.manage"]);
-  const chosen = cmp.columns.find((c) => c.quotation_id === quotationId);
-  const selectedAmount = cmp.rows
-    .filter((row) => itemIds.includes(row.requisition_item_id))
-    .reduce((sum, row) => sum + (row.quotes[String(quotationId)]?.total || 0), 0);
+  /* What each line already has: on POs, plus issued (or about to be) from stock. */
+  const taken: Record<string, number> = { ...(ws.ordered_quantities || {}) };
+  for (const [id, qty] of Object.entries(ws.issued_quantities || {})) taken[id] = (taken[id] || 0) + qty;
 
   return (
     <div className="space-y-5 pb-8">
@@ -205,9 +160,7 @@ export default function ComparisonPage() {
                   {cmp.columns.map((c) => (
                     <th
                       key={c.quotation_id}
-                      className={`border-l border-[#f3f3f3] px-3 py-2 align-top font-normal dark:border-[#17304a] ${
-                        quotationId === c.quotation_id ? "bg-blue-50/60 dark:bg-blue-950/20" : ""
-                      }`}
+                      className={`border-l border-[#f3f3f3] px-3 py-2 align-top font-normal dark:border-[#17304a]`}
                     >
                       <Link href={`/procurement/desk/quotations/${c.quotation_id}`} className="text-[13px] font-semibold text-[#233353] hover:underline dark:text-sky-300">
                         {c.vendor_name}
@@ -236,9 +189,7 @@ export default function ComparisonPage() {
                       return (
                         <td
                           key={c.quotation_id}
-                          className={`border-l border-t border-[#f3f3f3] px-3 py-2 align-top dark:border-[#17304a] ${
-                            quotationId === c.quotation_id ? "bg-blue-50/60 dark:bg-blue-950/20" : ""
-                          }`}
+                          className={`border-l border-t border-[#f3f3f3] px-3 py-2 align-top dark:border-[#17304a]`}
                         >
                           {!cell ? (
                             <span className="text-[#999999]">Not quoted</span>
@@ -278,7 +229,7 @@ export default function ComparisonPage() {
             {cmp.columns.map((c) => (
               <article
                 key={c.quotation_id}
-                className={`rounded-lg border p-4 ${quotationId === c.quotation_id ? "border-[#233353]" : "border-[#ececec] dark:border-[#17304a]"}`}
+                className="rounded-lg border border-[#ececec] p-4 dark:border-[#17304a]"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -330,71 +281,7 @@ export default function ComparisonPage() {
       )}
 
       {manage && cmp.columns.length > 0 && (
-        <Panel title="Create Purchase Order">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <fieldset>
-              <legend className={LABEL}>Vendor *</legend>
-              <div className="space-y-1.5">
-                {cmp.columns.map((c) => (
-                  <label key={c.quotation_id} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] ${quotationId === c.quotation_id ? "border-[#233353]" : "border-slate-200 dark:border-[#17304a]"} ${c.expired ? "opacity-50" : ""}`}>
-                    <input type="radio" name="vendor" disabled={c.expired} checked={quotationId === c.quotation_id} onChange={() => choose(c.quotation_id)} className="accent-[#233353]" />
-                    <span className="flex-1">{c.vendor_name} <span className="text-[11px] text-[#777777]">{c.version_label}</span></span>
-                    <span>{money(c.grand_total)}</span>
-                    {c.expired && <ProcStatus status="EXPIRED" />}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <fieldset disabled={!quotationId}>
-              <legend className={LABEL}>Lines this vendor will supply *</legend>
-              <div className="space-y-1.5">
-                {cmp.rows.map((row) => {
-                  const quoted = quotationId ? row.quotes[String(quotationId)] : null;
-                  const blocked = !quoted || covered.has(row.requisition_item_id);
-                  return (
-                    <label key={row.requisition_item_id} className={`flex items-center gap-2 text-[13px] ${blocked ? "opacity-50" : "cursor-pointer"}`}>
-                      <input
-                        type="checkbox"
-                        disabled={blocked}
-                        checked={itemIds.includes(row.requisition_item_id)}
-                        onChange={(e) => setItemIds((c) => (e.target.checked ? [...c, row.requisition_item_id] : c.filter((x) => x !== row.requisition_item_id)))}
-                        className="h-4 w-4 accent-[#233353]"
-                      />
-                      <span className="flex-1">{row.product_name}</span>
-                      <span>{quoted ? money(quoted.total) : "Not quoted"}</span>
-                    </label>
-                  );
-                })}
-              </div>
-              {chosen && <p className="mt-2 text-[13px] font-semibold">PO amount: {money(selectedAmount)}</p>}
-            </fieldset>
-
-            <div className="lg:col-span-2">
-              <p className={LABEL}>Payment</p>
-              <PaymentTermsFields value={terms} onChange={setTerms} meta={meta} total={selectedAmount} idPrefix="po-terms" />
-              {chosen && !chosen.lowest_total && (
-                <p className="mt-2 text-[11px] text-amber-700">
-                  This is not the lowest total. Say why in the remarks - the approvers will see it.
-                </p>
-              )}
-            </div>
-            <div className="lg:col-span-2">
-              <label className={LABEL} htmlFor="sel-remarks">Remarks</label>
-              <textarea id="sel-remarks" rows={2} className={INPUT} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
-            </div>
-          </div>
-          <div className="mt-4 flex justify-end">
-            <button
-              type="button"
-              disabled={busy || !quotationId || !itemIds.length || !terms.payment_term_type}
-              onClick={submit}
-              className="h-9 rounded-lg bg-[#243454] px-4 text-[13px] font-medium text-white hover:bg-[#18243a] disabled:opacity-50"
-            >
-              {busy ? "Creating..." : "Create Purchase Order"}
-            </button>
-          </div>
-        </Panel>
+        <VendorWisePurchaseOrders cmp={cmp} covered={covered} ordered={taken} meta={meta} budget={ws.budget_available ?? null} />
       )}
     </div>
   );

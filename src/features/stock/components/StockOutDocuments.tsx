@@ -5,6 +5,8 @@
  * format: the figures across the top, then one row per product line of a
  * vendor return or a stock adjustment out.
  *
+ * Also Issued to Departments: requisitioned goods given from stock.
+ *
  *   Out                posted: the goods have left.
  *   Awaiting Approval  sent for approval, not gone yet.
  *
@@ -63,6 +65,19 @@ const COPY: Record<StockOutKind, { intro: string; noun: string; empty: string; s
     empty: "Nothing has been written off yet.",
     search: "Search by adjustment number, product, SKU or reason",
   },
+  to_departments: {
+    intro: "Requisitioned goods given from stock to the requester's department instead of being bought, once the store approved the issue.",
+    noun: "issues",
+    empty: "Nothing has been issued to a department yet.",
+    search: "Search by issue number, product or SKU",
+  },
+};
+
+/** Per view: the first column's name and what the third card shows. */
+const NAMES: Record<StockOutKind, { doc: string; units: string; top: string; tab: string; docs: [string, string] }> = {
+  returned: { doc: "Return", units: "Units Returned", top: "Mostly", tab: "Returned", docs: ["return", "returns"] },
+  written_off: { doc: "Adjustment", units: "Units Written Off", top: "Top Reason", tab: "Written Off", docs: ["adjustment", "adjustments"] },
+  to_departments: { doc: "Issue", units: "Units Issued", top: "Most Issued", tab: "Issued", docs: ["issue", "issues"] },
 };
 
 function Cards({ kind, s }: { kind: StockOutKind; s: StockOutSummary | null }) {
@@ -70,14 +85,14 @@ function Cards({ kind, s }: { kind: StockOutKind; s: StockOutSummary | null }) {
   return (
     <StatGrid cols={4}>
       <StatCard
-        label={kind === "returned" ? "Units Returned" : "Units Written Off"}
+        label={NAMES[kind].units}
         value={s ? qty(s.units) : "—"}
-        caption={s ? `in ${s.documents} ${kind === "returned" ? "return" : "adjustment"}${s.documents === 1 ? "" : "s"}` : "loading"}
+        caption={s ? `in ${s.documents} ${NAMES[kind].docs[s.documents === 1 ? 0 : 1]}` : "loading"}
       />
       <StatCard label="Value at Cost" value={s ? money(s.value) : "—"} caption={s ? `what left the books${unpriced}` : "loading"} />
       <StatCard
-        label={kind === "returned" ? "Mostly" : "Top Reason"}
-        value={s?.top_reason ? say(s.top_reason.code) : "—"}
+        label={NAMES[kind].top}
+        value={s?.top_reason ? (kind === "to_departments" ? s.top_reason.code : say(s.top_reason.code)) : "—"}
         caption={s?.top_reason ? `${qty(s.top_reason.units)} unit${s.top_reason.units === 1 ? "" : "s"}` : "nothing yet"}
       />
       <StatCard
@@ -102,6 +117,7 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
   const canOpenGrn = hasPermission("grn.read");
+  const canOpenRequisition = hasPermission("procurement.read");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -148,7 +164,7 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
         <QueueTabs
           tabs={[
             /* Lines, as the table lists them. */
-            { value: "out", label: kind === "returned" ? "Returned" : "Written Off", count: summary?.lines ?? 0 },
+            { value: "out", label: NAMES[kind].tab, count: summary?.lines ?? 0 },
             { value: "pending", label: "Awaiting Approval", count: summary?.pending_lines ?? 0 },
           ]}
           active={stage}
@@ -176,11 +192,15 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
             <table className={`w-full min-w-[1200px] text-left ${LIST_TABLE}`}>
               <thead className="sticky top-0 z-20">
                 <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:bg-white dark:[&>th]:bg-[#071929]">
-                  <th className={TH}>{kind === "returned" ? "Return" : "Adjustment"}</th>
+                  <th className={TH}>{NAMES[kind].doc}</th>
                   <th className={TH}>Product</th>
                   <th className={`${TH} text-right`}>Qty</th>
                   <th className={`${TH} text-right`}>Value</th>
-                  <th className={TH}>{kind === "returned" ? "What Went Back" : "Reason"}</th>
+                  {kind === "to_departments" ? (
+                    <th className={TH}>Requisition / Department</th>
+                  ) : (
+                    <th className={TH}>{kind === "returned" ? "What Went Back" : "Reason"}</th>
+                  )}
                   {kind === "returned" && <th className={TH}>Supplier / GRN</th>}
                   <th className={TH}>Warehouse</th>
                   <th className={TH}>Raised By</th>
@@ -207,10 +227,25 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
                     <td className="whitespace-nowrap px-5 py-4 text-right tabular-nums">
                       {row.value == null ? <span title="No unit cost on this line">—</span> : money(row.value)}
                     </td>
-                    <td className="min-w-[180px] px-5 py-4">
-                      {kind === "returned" ? say(row.stock_status) : say(row.reason_code)}
-                      {row.reason && <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">{row.reason}</span>}
-                    </td>
+                    {kind === "to_departments" ? (
+                      <td className="min-w-[200px] px-5 py-4">
+                        {row.pr_number && canOpenRequisition && row.requisition_id ? (
+                          <Link href={`/procurement/desk/${row.requisition_id}`} className="font-semibold text-[#233353] hover:underline dark:text-sky-300">
+                            {row.pr_number}
+                          </Link>
+                        ) : (
+                          <span className="font-semibold">{row.pr_number || "—"}</span>
+                        )}
+                        <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">
+                          {[row.department_name, row.requester_name].filter(Boolean).join(", ") || "—"}
+                        </span>
+                      </td>
+                    ) : (
+                      <td className="min-w-[180px] px-5 py-4">
+                        {kind === "returned" ? say(row.stock_status) : say(row.reason_code)}
+                        {row.reason && <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">{row.reason}</span>}
+                      </td>
+                    )}
                     {kind === "returned" && (
                       <td className="min-w-[180px] px-5 py-4">
                         {row.supplier_name || "—"}

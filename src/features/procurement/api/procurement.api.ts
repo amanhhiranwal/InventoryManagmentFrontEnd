@@ -348,6 +348,10 @@ export interface DeskKpis {
 
 export interface Workspace extends Requisition {
   quotations: Quotation[];
+  /** How much of each line is on live POs, by requisition item id: a line may be split across vendors. */
+  ordered_quantities?: Record<string, number>;
+  /** How much of each line is issued, or about to be, from stock. */
+  issued_quantities?: Record<string, number>;
   collections: {
     reference: string;
     vendors: string[];
@@ -925,6 +929,27 @@ export const getPurchaseOrderApi = async (id: number | string): Promise<Purchase
 /** A draft PO from a vendor's quotation, for the chosen lines, with its payment terms. */
 export const createPurchaseOrderApi = async (payload: Record<string, unknown>) =>
   (await api.post("/api/v1/purchase-orders", payload)).data as { data: PurchaseOrder; message: string };
+/** Per line of an approved requisition: what is open and what is in stock, store by store. */
+export interface RequisitionStockLine {
+  requisition_item_id: number;
+  product_name: string;
+  sku?: string | null;
+  has_serials: boolean;
+  needed: number;
+  ordered: number;
+  issued: number;
+  open: number;
+  available: number;
+  stores: { warehouse_id: string; warehouse_name: string; available: number }[];
+}
+export const getRequisitionStockApi = async (requisitionId: number | string): Promise<RequisitionStockLine[]> =>
+  (await api.get(`/api/v1/procurement/requisitions/${requisitionId}/stock`)).data.data;
+/** One draft PO per vendor, from the vendor chosen for each line; all or none. */
+export const createVendorPurchaseOrdersApi = async (requisitionId: number, orders: Record<string, unknown>[]) =>
+  (await api.post(`/api/v1/procurement/requisitions/${requisitionId}/purchase-orders`, { orders })).data as {
+    data: PurchaseOrder[];
+    message: string;
+  };
 export const decidePurchaseOrderApi = async (id: number, decision: "APPROVE" | "REJECT", remarks?: string) =>
   (await api.post(`/api/v1/purchase-orders/${id}/decision`, { decision, remarks })).data as {
     data: PurchaseOrder;

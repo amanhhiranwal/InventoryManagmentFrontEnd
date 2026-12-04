@@ -79,10 +79,11 @@ const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
 
 type Tab = "stock" | "ledger" | "transfers" | "counts" | StockDocKind;
-/** What the New menu can start: a stock document, a transfer or a count. */
-type NewKind = StockDocKind | "transfers" | "counts";
+/** What the New menu can start: a stock document, a transfer or a count.
+    An issue to a department starts from its requisition on the desk. */
+type NewKind = Exclude<StockDocKind, "department-issues"> | "transfers" | "counts";
 
-const TABS: Tab[] = ["stock", "ledger", "transfers", "counts", "adjustments", "opening", "vendor-returns"];
+const TABS: Tab[] = ["stock", "ledger", "transfers", "counts", "adjustments", "opening", "vendor-returns", "department-issues"];
 const NEW_ORDER: NewKind[] = ["transfers", "counts", "adjustments", "opening", "vendor-returns"];
 const NEW_PERMISSION: Record<NewKind, string> = {
   transfers: "transfer.create",
@@ -106,7 +107,7 @@ const DOC_STATUS_OPTIONS: Partial<Record<Tab, [string, string][]>> = {
   counts: [["OPEN", "Counting"], ["SUBMITTED", "Awaiting Approval"], ["POSTED", "Posted"], ["CANCELLED", "Cancelled"]],
 };
 
-const DOC_TABS: StockDocKind[] = ["opening", "adjustments", "vendor-returns"];
+const DOC_TABS: StockDocKind[] = ["opening", "adjustments", "vendor-returns", "department-issues"];
 const isDocTab = (tab: Tab): tab is StockDocKind => (DOC_TABS as string[]).includes(tab);
 
 /** Documents with their own page, by the ledger's source type. */
@@ -125,6 +126,7 @@ const KIND_OF_MOVEMENT: Record<string, StockDocKind> = {
   STOCK_ADJUSTMENT_IN: "adjustments",
   STOCK_ADJUSTMENT_OUT: "adjustments",
   VENDOR_RETURN: "vendor-returns",
+  DEPARTMENT_ISSUE: "department-issues",
 };
 
 const ROW = "align-top text-[13px] text-[#141414] transition hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-[#0b2034]";
@@ -158,11 +160,13 @@ function Stock() {
   const [summary, setSummary] = useState<StockSummary | null>(null);
   const [balances, setBalances] = useState<StockBalanceRow[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
-  const [docs, setDocs] = useState<Record<StockDocKind, OpeningDocument[]>>({ opening: [], adjustments: [], "vendor-returns": [] });
+  const [docs, setDocs] = useState<Record<StockDocKind, OpeningDocument[]>>({
+    opening: [], adjustments: [], "vendor-returns": [], "department-issues": [],
+  });
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [counts, setCounts] = useState<StockCount[]>([]);
   const [totals, setTotals] = useState<Record<Tab, number>>({
-    stock: 0, ledger: 0, transfers: 0, counts: 0, opening: 0, adjustments: 0, "vendor-returns": 0,
+    stock: 0, ledger: 0, transfers: 0, counts: 0, opening: 0, adjustments: 0, "vendor-returns": 0, "department-issues": 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -219,7 +223,7 @@ function Stock() {
         page: tab === kind ? page : 1,
         size: tab === kind ? PAGE_SIZE : 1,
       });
-      const [summaryData, stock, moves, opening, adjustments, returns, moving, counting] = await Promise.all([
+      const [summaryData, stock, moves, opening, adjustments, returns, moving, counting, issues] = await Promise.all([
         getStockSummaryApi({ company_id: scope.company_id, warehouse_id: scope.warehouse_id }),
         getStockBalancesApi({ ...scope, status: status || undefined, page: tab === "stock" ? page : 1, size: tab === "stock" ? PAGE_SIZE : 1 }),
         getStockLedgerApi({ ...scope, movement_type: movementType || undefined, page: tab === "ledger" ? page : 1, size: tab === "ledger" ? PAGE_SIZE : 1 }),
@@ -228,12 +232,13 @@ function Stock() {
         docPage("vendor-returns"),
         getTransfersApi(listPage("transfers")),
         getCountsApi(listPage("counts")),
+        docPage("department-issues"),
       ]);
       if (request !== latest.current) return;
       setSummary(summaryData);
       setBalances(stock.data);
       setLedger(moves.data);
-      setDocs({ opening: opening.data, adjustments: adjustments.data, "vendor-returns": returns.data });
+      setDocs({ opening: opening.data, adjustments: adjustments.data, "vendor-returns": returns.data, "department-issues": issues.data });
       setTransfers(moving.data);
       setCounts(counting.data);
       setTotals({
@@ -244,6 +249,7 @@ function Stock() {
         opening: opening.total,
         adjustments: adjustments.total,
         "vendor-returns": returns.total,
+        "department-issues": issues.total,
       });
     } catch (err: unknown) {
       if (request === latest.current) setError(errorText(err, "Could not load warehouse stock."));
@@ -480,6 +486,7 @@ function Stock() {
             { value: "adjustments", label: "Adjustments", count: totals.adjustments },
             { value: "opening", label: "Opening Stock", count: totals.opening },
             { value: "vendor-returns", label: "Vendor Returns", count: totals["vendor-returns"] },
+            { value: "department-issues", label: "Department Issues", count: totals["department-issues"] },
           ]}
           active={tab}
           onChange={(value) => {
@@ -506,7 +513,9 @@ function Stock() {
               ? "Nothing matches these filters."
               : warehouses.length === 0
                 ? "You have no warehouses yet. Ask a super admin to give you warehouse access in Users."
-                : isDocTab(tab) || tab === "transfers" || tab === "counts"
+                : tab === "department-issues"
+                  ? "Nothing here yet. Procurement asks for an issue from a requisition on the Procurement Desk."
+                  : isDocTab(tab) || tab === "transfers" || tab === "counts"
                   ? `Nothing here yet. Start with ${NEW_LABEL[tab]}.`
                   : "No stock recorded yet. It arrives through opening stock and goods receipts."}
           </p>

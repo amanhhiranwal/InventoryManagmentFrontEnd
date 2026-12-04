@@ -5,6 +5,7 @@
  *
  *   Issued Units     unit by unit: which serial, for which order, who sent
  *                    it. Orders themselves go out from the Logistics desk.
+ *   Issued to Departments  requisitioned goods given from stock.
  *   Returned to Vendors  vendor returns against a GRN.
  *   Written Off      stock adjustments out (damage, loss, expiry...).
  *   Dispatch Orders  only once the stock ledger is live: reserve, pick,
@@ -28,10 +29,11 @@ import DispatchOrders from "@/features/stock/components/DispatchOrders";
 import StockOutDocuments from "@/features/stock/components/StockOutDocuments";
 import { errorText } from "@/features/stock/components/stockUi";
 
-type View = "dispatch" | "issued" | "returned" | "written_off";
+type View = "dispatch" | "issued" | "to_departments" | "returned" | "written_off";
 
 const VIEWS: { value: View; label: string; permission: string; ledgerOnly?: boolean }[] = [
   { value: "issued", label: "Issued Units", permission: "stock_out.read" },
+  { value: "to_departments", label: "Issued to Departments", permission: "stock_out.read" },
   { value: "returned", label: "Returned to Vendors", permission: "stock_out.read" },
   { value: "written_off", label: "Written Off", permission: "stock_out.read" },
   { value: "dispatch", label: "Dispatch Orders", permission: "dispatch.read", ledgerOnly: true },
@@ -118,7 +120,7 @@ function StockOut() {
     <ListPage>
       {view === "dispatch" ? (
         <DispatchOrders switcher={switcher} />
-      ) : view === "returned" || view === "written_off" ? (
+      ) : view === "returned" || view === "written_off" || view === "to_departments" ? (
         <StockOutDocuments key={view} kind={view} switcher={switcher} />
       ) : (
         <IssuedUnits switcher={switcher} />

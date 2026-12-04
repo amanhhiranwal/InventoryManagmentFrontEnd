@@ -64,8 +64,8 @@ export interface LedgerRow {
 export type OpeningStatus = "DRAFT" | "SUBMITTED" | "POSTED" | "REJECTED";
 
 /** The kinds of stock document, by their API path. */
-export type StockDocKind = "opening" | "adjustments" | "vendor-returns";
-export type StockDocType = "OPENING" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "VENDOR_RETURN";
+export type StockDocKind = "opening" | "adjustments" | "vendor-returns" | "department-issues";
+export type StockDocType = "OPENING" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "VENDOR_RETURN" | "DEPARTMENT_ISSUE";
 
 export const ADJUSTMENT_REASONS = [
   ["DAMAGE", "Damage"],
@@ -128,6 +128,8 @@ export interface OpeningPayloadLine {
   serials: string[];
   grn_line_id?: number;
   stock_status?: "UNRESTRICTED" | "REJECTED" | "BLOCKED";
+  /** Issues to a department: the requisition line it fills. */
+  requisition_item_id?: number;
 }
 
 export interface OpeningPayload {
@@ -138,6 +140,8 @@ export interface OpeningPayload {
   reason_code?: string;
   direction?: "IN" | "OUT";
   grn_id?: number;
+  /** Issues to a department: the approved requisition. */
+  requisition_id?: number;
   lines: OpeningPayloadLine[];
 }
 
@@ -234,10 +238,17 @@ export const DOC_PERMISSIONS: Record<StockDocKind, { create: string; approve: st
   opening: { create: "stock.opening.create", approve: "stock.opening.approve", noun: "Opening Stock" },
   adjustments: { create: "stock.adjust.create", approve: "stock.adjust.approve", noun: "Stock Adjustment" },
   "vendor-returns": { create: "vendor_return.create", approve: "vendor_return.approve", noun: "Vendor Return" },
+  "department-issues": { create: "department_issue.create", approve: "department_issue.approve", noun: "Issue to Department" },
 };
 
 export const kindOf = (docType: StockDocType): StockDocKind =>
-  docType === "OPENING" ? "opening" : docType === "VENDOR_RETURN" ? "vendor-returns" : "adjustments";
+  docType === "OPENING"
+    ? "opening"
+    : docType === "VENDOR_RETURN"
+      ? "vendor-returns"
+      : docType === "DEPARTMENT_ISSUE"
+        ? "department-issues"
+        : "adjustments";
 
 export const getStockCatalogueApi = async (warehouseId: string, search?: string): Promise<CatalogueProduct[]> => {
   const { data } = await api.get("/api/v1/stock/catalogue", { ...QUIET, params: clean({ warehouse_id: warehouseId, search }) });
@@ -261,7 +272,7 @@ export const putProductInStockApi = async (payload: {
 /* Stock Out: Returned to Vendors and Written Off                      */
 /* ------------------------------------------------------------------ */
 
-export type StockOutKind = "returned" | "written_off";
+export type StockOutKind = "returned" | "written_off" | "to_departments";
 export type StockOutStage = "out" | "pending";
 
 /** One line of a vendor return or a write-off. */
@@ -284,6 +295,10 @@ export interface StockOutLine {
   grn_id?: number | null;
   grn_number?: string | null;
   supplier_name?: string | null;
+  requisition_id?: number | null;
+  pr_number?: string | null;
+  requester_name?: string | null;
+  department_name?: string | null;
   created_by_name?: string | null;
   approved_by_name?: string | null;
   posted_at?: string | null;
