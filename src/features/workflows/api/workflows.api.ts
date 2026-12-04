@@ -80,6 +80,8 @@ export interface Lead {
   state_name?: string;
   lead_source_id?: number | string;
   lead_source_name?: string;
+  /** Null on leads raised before it was asked. */
+  product_category?: string | null;
 
   creator_id: string;
   creator_name: string;

@@ -146,6 +146,8 @@ interface LeadDetails {
 
 interface LeadFormState extends LeadDetails {
   assignedToId: string;
+  /** From the categories of the user's own companies' products; optional. */
+  productCategory: string;
 }
 
 /** A lead nobody has started working: saved from an unfinished form. */
@@ -203,6 +205,7 @@ const EMPTY_FORM: LeadFormState = {
   attachments: [],
 
   assignedToId: "",
+  productCategory: "",
 };
 
 const EMPTY_FILTERS: LeadFilters = {
@@ -657,6 +660,7 @@ export default function LeadsPage() {
   const [leadSourcesList, setLeadSourcesList] = useState<
     Array<{ id: number | string; name: string }>
   >([]);
+  const [productCategories, setProductCategories] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -804,6 +808,16 @@ export default function LeadsPage() {
     }
   }, []);
 
+  /* The categories of the products of the user's own companies. */
+  const fetchProductCategories = useCallback(async () => {
+    try {
+      const response = await api.get("/api/v1/leads/product-categories");
+      setProductCategories(response.data?.data || []);
+    } catch {
+      addToast("Could not load the product categories.", "error");
+    }
+  }, [addToast]);
+
   const fetchLeadSources = useCallback(async () => {
     try {
       const response = await api.get("/api/v1/lead-sources");
@@ -838,12 +852,14 @@ export default function LeadsPage() {
     fetchCustomerTypes();
     fetchStates();
     fetchLeadSources();
+    fetchProductCategories();
   }, [
     fetchLeads,
     fetchUsers,
     fetchCustomerTypes,
     fetchStates,
     fetchLeadSources,
+    fetchProductCategories,
   ]);
 
   /* --------------------------------------------------------------------------
@@ -1036,6 +1052,7 @@ export default function LeadsPage() {
     setForm({
       ...details,
       assignedToId: lead.assigned_to_id || "",
+      productCategory: lead.product_category || "",
     });
 
     setPageMode("edit");
@@ -1156,6 +1173,8 @@ export default function LeadsPage() {
       state_id: selectedSt?.id,
       lead_source_id: selectedSource?.id,
       assigned_to_id: form.assignedToId || undefined,
+      // "" clears it on an edit; the server checks it is the company's own.
+      product_category: form.productCategory,
     };
   };
 
@@ -1821,6 +1840,7 @@ export default function LeadsPage() {
         customerTypes={customerTypes}
         states={availableStates}
         leadSources={leadSourceNames}
+        productCategories={productCategories}
         saving={saving}
         onChange={updateForm}
         onSubmit={pageMode === "create" ? handleCreateLead : handleUpdateLead}
@@ -2634,6 +2654,7 @@ function LeadFormPage({
   customerTypes,
   states,
   leadSources,
+  productCategories,
   saving,
   onChange,
   onSubmit,
@@ -2649,6 +2670,7 @@ function LeadFormPage({
   customerTypes: string[];
   states: string[];
   leadSources: string[];
+  productCategories: string[];
   saving: boolean;
   onChange: <K extends keyof LeadFormState>(
     field: K,
@@ -2956,6 +2978,13 @@ function LeadFormPage({
                 value={form.assignedToId}
                 users={users}
                 onChange={(value) => onChange("assignedToId", value)}
+              />
+
+              <FormSelect
+                label="Product Category"
+                value={form.productCategory}
+                onChange={(value) => onChange("productCategory", value)}
+                options={productCategories}
               />
             </div>
           </FormSectionBlock>
