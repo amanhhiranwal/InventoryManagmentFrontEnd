@@ -264,7 +264,8 @@ export default function DeskBoard({
         {description}
       </p>
 
-      <StatGrid cols={6}>
+      {/* One row on wide screens, however many the desk has (up to seven). */}
+      <StatGrid cols={(queue?.kpis || []).length >= 7 ? 7 : 6}>
         {(queue?.kpis || []).map((kpi) => (
           <StatCard
             key={kpi.key}

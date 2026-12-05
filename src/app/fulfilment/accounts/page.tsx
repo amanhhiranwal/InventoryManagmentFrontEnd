@@ -85,12 +85,9 @@ function InvoiceDetail({ order, context }: { order: DeskOrder; context: DeskDeta
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        <DownloadButton
-          label="Download Sales Order"
-          download={() => downloadSalesOrderPdfApi(order.id, order.order_number)}
-        />
-      </div>
+      {/* The latest PI stays in reach while the tax invoice is raised from it. */}
+      <OrderDownloads order={order} />
+      <ProformaInvoicePanel order={order} />
       <TaxInvoicePanel orderId={order.id} editable onChange={onChange} />
       <Panel title="Products & Order Items" icon={<FiPackage size={14} />}>
         <OrderedLines order={order} />
@@ -99,26 +96,57 @@ function InvoiceDetail({ order, context }: { order: DeskOrder; context: DeskDeta
   );
 }
 
-function PaymentDetail({ order }: { order: DeskOrder }) {
+/* The whole order, as approved, and its latest proforma invoice. */
+function OrderDownloads({ order }: { order: DeskOrder }) {
   const invoice = order.proforma_invoice;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <DownloadButton
+        label="Download Sales Order"
+        download={() => downloadSalesOrderPdfApi(order.id, order.order_number)}
+      />
+      {invoice && (
+        <DownloadButton
+          label={invoice.pi_number ? `Download PI (${invoice.pi_number})` : "Download PI"}
+          download={() => downloadProformaInvoicePdfApi(invoice.id, invoice.pi_number)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* The latest proforma invoice of the order: what was invoiced and paid. */
+function ProformaInvoicePanel({ order, showTerms = true }: { order: DeskOrder; showTerms?: boolean }) {
+  const invoice = order.proforma_invoice;
+  return (
+    <Panel title="Proforma Invoice" icon={<FiFileText size={14} />}>
+      {invoice ? (
+        <>
+          <Line label="Number" value={invoice.pi_number || `#${invoice.id}`} />
+          <Line label="Status" value={proformaInvoiceStatusLabel(invoice.status)} />
+          {showTerms && order.payment_terms && <Line label="Payment terms" value={order.payment_terms} />}
+          <Line label="Invoiced" value={money(invoice.grand_total)} />
+          <Line label="Paid" value={money(invoice.amount_paid)} />
+          <Line label="Balance due" value={money(invoice.balance_due)} />
+        </>
+      ) : (
+        <p className="text-[11px] text-[#777777] dark:text-slate-400">
+          No proforma invoice has been raised against this order, so
+          there is nothing for the payment to have come in against.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function PaymentDetail({ order }: { order: DeskOrder }) {
   const shortfall = Math.max(0, order.advance_expected - order.advance_received);
 
   return (
     <div className="space-y-6">
       {/* The whole order, as approved, and the invoice it was paid
           against, for collecting the advance. */}
-      <div className="flex flex-wrap gap-2">
-        <DownloadButton
-          label="Download Sales Order"
-          download={() => downloadSalesOrderPdfApi(order.id, order.order_number)}
-        />
-        {invoice && (
-          <DownloadButton
-            label={invoice.pi_number ? `Download PI (${invoice.pi_number})` : "Download PI"}
-            download={() => downloadProformaInvoicePdfApi(invoice.id, invoice.pi_number)}
-          />
-        )}
-      </div>
+      <OrderDownloads order={order} />
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
         <Panel title="Payment" icon={<FiCreditCard size={14} />}>
@@ -146,22 +174,8 @@ function PaymentDetail({ order }: { order: DeskOrder }) {
           />
         </Panel>
 
-        <Panel title="Proforma Invoice" icon={<FiFileText size={14} />}>
-          {invoice ? (
-            <>
-              <Line label="Number" value={invoice.pi_number || `#${invoice.id}`} />
-              <Line label="Status" value={proformaInvoiceStatusLabel(invoice.status)} />
-              <Line label="Invoiced" value={money(invoice.grand_total)} />
-              <Line label="Paid" value={money(invoice.amount_paid)} />
-              <Line label="Balance due" value={money(invoice.balance_due)} />
-            </>
-          ) : (
-            <p className="text-[11px] text-[#777777] dark:text-slate-400">
-              No proforma invoice has been raised against this order, so
-              there is nothing for the payment to have come in against.
-            </p>
-          )}
-        </Panel>
+        {/* Payment terms are in the Payment panel beside it. */}
+        <ProformaInvoicePanel order={order} showTerms={false} />
       </div>
 
       <Panel title="Products & Order Items" icon={<FiPackage size={14} />}>

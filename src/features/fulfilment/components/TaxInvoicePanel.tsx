@@ -8,7 +8,7 @@
  * order and destination are there already; they add how it is dispatched
  * and the motor vehicle number, and generate it. The goods, rates and
  * taxes are the PI's, with the serials production issued under each line.
- * At or above Rs 50,000 the e-way bill follows: generated from here when
+ * At or above ₹50,000 the e-way bill follows: generated from here when
  * the server has the e-way bill API set up, or entered from the portal.
  *
  * Logistics see the same invoice, read-only, to preview and download.
@@ -43,6 +43,10 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 const INPUT =
   "h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-[12px] text-slate-700 outline-none focus:border-[#233353] disabled:bg-slate-50 dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+/* The invoice form's own fields: a touch larger, as it is the desk's main job. */
+const FIELD =
+  "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-[13px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-[#233353] focus:ring-2 focus:ring-[#233353]/10 dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+const SECTION = "text-[12px] font-semibold text-[#233353] dark:text-sky-300";
 const LABEL = "mb-1 block text-[10px] font-semibold text-slate-600 dark:text-slate-400";
 const BUTTON =
   "flex h-9 items-center gap-1.5 rounded-lg px-4 text-[12px] font-semibold text-white disabled:opacity-50";
@@ -175,17 +179,34 @@ export default function TaxInvoicePanel({
 /* ------------------------------------------------------------------ */
 /* Raising it                                                          */
 /* ------------------------------------------------------------------ */
-const FIELDS: { key: keyof TaxInvoiceFields; label: string; required?: boolean; placeholder?: string; type?: string }[] = [
-  { key: "mode_of_payment", label: "Mode/Terms of Payment", required: true, placeholder: "e.g. E-Banking, 30% Advance" },
+type Field = {
+  key: keyof TaxInvoiceFields;
+  label: string;
+  required?: boolean;
+  placeholder?: string;
+  type?: string;
+  /** Spans both columns. */
+  wide?: boolean;
+};
+
+/* The payment terms come from the PI as written and sit on their own. */
+const PAYMENT: Field = { key: "mode_of_payment", label: "Mode/Terms of Payment", required: true };
+
+const DETAILS: Field[] = [
   { key: "reference", label: "Reference No. & Date", required: true },
+  { key: "other_references", label: "Other References" },
   { key: "buyer_order_no", label: "Buyer's Order No." },
   { key: "buyer_order_date", label: "Buyer's Order Date", type: "date" },
-  { key: "other_references", label: "Other References" },
-  { key: "dispatched_through", label: "Dispatched through", required: true, placeholder: "e.g. By Road" },
-  { key: "destination", label: "Destination", required: true },
-  { key: "vehicle_number", label: "Motor Vehicle No.", required: true, placeholder: "e.g. UP14JT1003" },
-  { key: "terms_of_delivery", label: "Terms of Delivery" },
 ];
+
+const DISPATCH: Field[] = [
+  { key: "dispatched_through", label: "Dispatched through", required: true, placeholder: "e.g. By Road" },
+  { key: "destination", label: "Destination", required: true, placeholder: "City it is going to" },
+  { key: "vehicle_number", label: "Motor Vehicle No.", required: true, placeholder: "e.g. UP14JT1003" },
+  { key: "terms_of_delivery", label: "Terms of Delivery", placeholder: "e.g. Door delivery", wide: true },
+];
+
+const FIELDS: Field[] = [PAYMENT, ...DETAILS, ...DISPATCH];
 
 function InvoiceForm({
   form,
@@ -236,61 +257,94 @@ function InvoiceForm({
     }
   };
 
+  const set = (key: keyof TaxInvoiceFields, value: string) =>
+    setValues((v) => ({ ...v, [key]: key === "vehicle_number" ? value.toUpperCase() : value }));
+
+  const input = (f: Field) => (
+    <label key={f.key} className={`block ${f.wide ? "sm:col-span-2" : ""}`}>
+      <span className={LABEL}>
+        {f.label} {f.required && <span className="text-rose-500">*</span>}
+      </span>
+      <input
+        type={f.type || "text"}
+        className={`${FIELD} ${f.key === "vehicle_number" ? "uppercase" : ""}`}
+        value={String(values[f.key] || "")}
+        placeholder={f.placeholder}
+        required={f.required}
+        onChange={(e) => set(f.key, e.target.value)}
+      />
+    </label>
+  );
+
   return (
-    <div className="space-y-4">
-      <p className="text-[11px] text-[#777777] dark:text-slate-400">
-        Filled from {draft.pi_number || "the proforma invoice"}. Complete the starred fields and generate it; the goods,
-        rates and taxes are the PI&apos;s, with the serials production issued.
+    <div className="space-y-5">
+      <p className="text-[12px] leading-relaxed text-[#666666] dark:text-slate-400">
+        Filled from <span className="font-semibold text-slate-800 dark:text-slate-100">{draft.pi_number || "the proforma invoice"}</span>.
+        Complete the starred fields and generate it; the goods, rates and taxes are the PI&apos;s, with the serials
+        production issued.
       </p>
 
-      {!form.company_id && (
-        <label className="block">
-          <span className={LABEL}>Invoicing company <span className="text-rose-500">*</span></span>
-          <select className={INPUT} value={company} onChange={(e) => setCompany(e.target.value)}>
-            <option value="">Choose the company raising it</option>
-            {(form.companies || []).map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
+      {/* Invoice details */}
+      <section className="space-y-3">
+        <h4 className={SECTION}>Invoice details</h4>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {FIELDS.map((f) => (
-          <label key={f.key} className="block">
-            <span className={LABEL}>
-              {f.label} {f.required && <span className="text-rose-500">*</span>}
-            </span>
-            <input
-              type={f.type || "text"}
-              className={`${INPUT} ${f.key === "vehicle_number" ? "uppercase" : ""}`}
-              value={String(values[f.key] || "")}
-              placeholder={f.placeholder}
-              onChange={(e) =>
-                setValues((v) => ({
-                  ...v,
-                  [f.key]: f.key === "vehicle_number" ? e.target.value.toUpperCase() : e.target.value,
-                }))
-              }
-            />
+        {!form.company_id && (
+          <label className="block">
+            <span className={LABEL}>Invoicing company <span className="text-rose-500">*</span></span>
+            <select className={FIELD} value={company} required onChange={(e) => setCompany(e.target.value)}>
+              <option value="">Choose the company raising it</option>
+              {(form.companies || []).map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
           </label>
-        ))}
-      </div>
+        )}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div>
+        <label className="block">
+          <span className={`${LABEL} flex items-center justify-between gap-2`}>
+            <span>
+              {PAYMENT.label} <span className="text-rose-500">*</span>
+            </span>
+            {draft.pi_number && (
+              <span className="font-normal text-slate-400">As on {draft.pi_number}</span>
+            )}
+          </span>
+          <textarea
+            rows={2}
+            maxLength={500}
+            required
+            className={`${FIELD} h-auto resize-y py-2 leading-snug`}
+            value={values.mode_of_payment}
+            onChange={(e) => set("mode_of_payment", e.target.value)}
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{DETAILS.map(input)}</div>
+      </section>
+
+      {/* Dispatch */}
+      <section className="space-y-3 border-t border-slate-100 pt-4 dark:border-[#17304a]">
+        <h4 className={SECTION}>Dispatch</h4>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{DISPATCH.map(input)}</div>
+      </section>
+
+      {/* Parties */}
+      <section className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-[#17304a]">
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-[#17304a]">
           <p className={LABEL}>Buyer (Bill to)</p>
-          <p className="text-[12px] text-slate-700 dark:text-slate-200">{draft.party || "—"}</p>
-          <p className="text-[11px] text-[#777777]">{addressText(draft.bill_to) || "No address on the PI"}</p>
+          <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{draft.party || "—"}</p>
+          <p className="mt-0.5 text-[12px] text-[#777777] dark:text-slate-400">
+            {addressText(draft.bill_to) || "No address on the PI"}
+          </p>
         </div>
-        <div>
+        <div className="rounded-xl border border-slate-200 p-3 dark:border-[#17304a]">
           <p className={LABEL}>Consignee (Ship to)</p>
           {form.can_edit_ship_to ? (
             <div className="grid grid-cols-2 gap-2">
               {(["street", "city", "state", "pin"] as const).map((k) => (
                 <input
                   key={k}
-                  aria-label={`Ship to ${k}`}
+                  aria-label={`Ship to ${k === "pin" ? "pincode" : k}`}
                   className={`${INPUT} ${k === "street" ? "col-span-2" : ""}`}
                   placeholder={k === "pin" ? "Pincode" : k[0].toUpperCase() + k.slice(1)}
                   value={ship[k] || ""}
@@ -300,28 +354,34 @@ function InvoiceForm({
             </div>
           ) : (
             <>
-              <p className="text-[12px] text-slate-700 dark:text-slate-200">{draft.party || "—"}</p>
-              <p className="text-[11px] text-[#777777]">{addressText(draft.ship_to) || "No address on the PI"}</p>
+              <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{draft.party || "—"}</p>
+              <p className="mt-0.5 text-[12px] text-[#777777] dark:text-slate-400">
+                {addressText(draft.ship_to) || "No address on the PI"}
+              </p>
             </>
           )}
         </div>
-      </div>
+      </section>
 
       <Goods items={draft.items} />
 
-      <div className="flex flex-col gap-2 border-t border-slate-100 pt-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#17304a]">
-        <p className="text-[12px] text-slate-700 dark:text-slate-200">
-          <span className="font-semibold">Total {money(draft.grand_total)}</span>
+      {/* Total and the one action */}
+      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#17304a] dark:bg-[#071929]">
+        <div>
+          <p className="text-[11px] text-[#777777] dark:text-slate-400">Invoice total</p>
+          <p className="text-[18px] font-semibold tabular-nums text-slate-900 dark:text-white">{money(draft.grand_total)}</p>
           {draft.needs_eway_bill && (
-            <span className="ml-2 text-[11px] text-amber-700">Rs 50,000 or more: an e-way bill is needed before dispatch.</span>
+            <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-400">
+              ₹50,000 or more: an e-way bill is needed before dispatch.
+            </p>
           )}
-        </p>
+        </div>
         <button
           type="button"
           disabled={saving}
           onClick={generate}
           title={missing.length ? `Fill in ${missing.join(", ")}.` : undefined}
-          className={`${BUTTON} bg-[#243454] hover:bg-[#18243a]`}
+          className={`${BUTTON} h-10 justify-center bg-[#243454] hover:bg-[#18243a] sm:w-auto`}
         >
           {saving ? <CgSpinner className="animate-spin" size={13} /> : <FiFileText size={13} />}
           {saving ? "Generating..." : "Generate Tax Invoice"}
@@ -335,14 +395,22 @@ function Goods({ items }: { items: { product?: string; model?: string | null; qt
   return (
     <div>
       <p className={LABEL}>Goods</p>
-      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 dark:divide-[#17304a] dark:border-[#17304a]">
+      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 dark:divide-[#17304a] dark:border-[#17304a]">
         {items.map((item, i) => (
-          <li key={i} className="px-3 py-2 text-[12px]">
-            <span className="font-medium text-slate-800 dark:text-slate-100">{item.product || "—"}</span>
+          <li key={i} className="px-3 py-2.5 text-[12px]">
+            <span className="font-semibold text-slate-800 dark:text-slate-100">{item.product || "—"}</span>
             <span className="ml-2 text-[#777777]">{item.qty ?? ""} Nos</span>
             {(item.serials || []).length > 0 ? (
-              <span className="mt-1 block font-mono text-[11px] text-[#555555] dark:text-slate-300">
-                Serial No: {(item.serials || []).join(", ")}
+              <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-[#777777]">Serial No.</span>
+                {(item.serials || []).map((serial) => (
+                  <span
+                    key={serial}
+                    className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700 dark:bg-[#0d2336] dark:text-slate-200"
+                  >
+                    {serial}
+                  </span>
+                ))}
               </span>
             ) : (
               <span className="mt-1 block text-[11px] text-slate-400">No serials issued for this line</span>
@@ -486,7 +554,7 @@ function EwayBill({
   return (
     <div className="space-y-3 rounded-lg border border-dashed border-slate-200 p-3 dark:border-[#17304a]">
       <p className="text-[12px] font-semibold text-slate-800 dark:text-slate-100">
-        E-way Bill {invoice.needs_eway_bill ? <span className="text-rose-500">*</span> : <span className="font-normal text-[#777777]">(optional below Rs 50,000)</span>}
+        E-way Bill {invoice.needs_eway_bill ? <span className="text-rose-500">*</span> : <span className="font-normal text-[#777777]">(optional below ₹50,000)</span>}
       </p>
       {invoice.eway_error && <p role="alert" className="text-[11px] text-rose-600">Last attempt: {invoice.eway_error}</p>}
 
