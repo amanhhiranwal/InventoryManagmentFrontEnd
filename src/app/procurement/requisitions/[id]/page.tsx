@@ -118,7 +118,7 @@ export default function RequisitionDetailPage() {
   return (
     <div className="space-y-5 pb-8">
       <DetailHeader
-        back={pr.can_decide ? { href: "/procurement/approvals", label: "PR Approvals" } : { href: "/procurement/requisitions", label: "My Requisitions" }}
+        back={{ href: "/procurement/requisitions", label: pr.can_decide ? "To Approve" : "My Requisitions" }}
         title={pr.pr_number}
         status={
           <>
@@ -214,14 +214,14 @@ export default function RequisitionDetailPage() {
       <Modal isOpen={asking !== null} onClose={() => !busy && setAsking(null)} title={asking ? prompts[asking].title : ""}>
         {asking === "APPROVE" && (
           <fieldset className="mb-4 rounded-lg border border-[#ececec] p-3 dark:border-[#17304a]">
-            <legend className="px-1 text-[12px] font-medium text-[#474747] dark:text-slate-300">Budget (optional)</legend>
+            <legend className="px-1 text-[12px] font-medium text-[#474747] dark:text-slate-300">Project budget (optional)</legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div>
-                <label className={LABEL} htmlFor="ap-budget-code">Budget code</label>
+                <label className={LABEL} htmlFor="ap-budget-code">Project / budget code</label>
                 <input id="ap-budget-code" className={INPUT} value={budget.code} onChange={(e) => setBudget({ ...budget, code: e.target.value })} />
               </div>
               <div>
-                <label className={LABEL} htmlFor="ap-budget-available">Available (₹)</label>
+                <label className={LABEL} htmlFor="ap-budget-available">Project budget (₹)</label>
                 <input
                   id="ap-budget-available"
                   type="number"

@@ -3,15 +3,25 @@
 /**
  * Purchase Orders: every PO raised from an approved vendor selection, by
  * status. Needs purchase_order.read; the server refuses the list otherwise.
+ *
+ * Two views under one KPI row: Orders (the list) and Calendar (every PO
+ * instalment on its due date, to fill in and submit to accounts).
+ * ?view=calendar opens the calendar.
  */
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { FiPlus } from "react-icons/fi";
 
-import { ListPage, ListPageHeader, ListToolbar, TableCard } from "@/components/crm/ListPageShell";
+import { ListPage, ListPageHeader, ListToolbar, PrimaryAction, TableCard } from "@/components/crm/ListPageShell";
 import Pagination from "@/components/crm/Pagination";
 import QueueTabs from "@/components/crm/QueueTabs";
-import { errorDetail, getPurchaseOrdersApi, type PurchaseOrder } from "@/features/procurement/api/procurement.api";
+import { hasPermission } from "@/features/auth/utils/permissions";
+import { errorDetail, getPurchaseOrdersApi, type PurchaseOrder, type PurchaseOrderSummary } from "@/features/procurement/api/procurement.api";
+import PaymentCalendar from "@/features/procurement/components/PaymentCalendar";
+import PurchaseOrderKpis from "@/features/procurement/components/PurchaseOrderKpis";
+import ViewSwitch from "@/features/procurement/components/ViewSwitch";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, ProcStatus, day, money } from "@/features/procurement/components/shared";
 
@@ -24,6 +34,8 @@ const TABS: { value: string | null; label: string }[] = [
   { value: "APPROVED", label: "Approved" },
   { value: "SENT", label: "Sent" },
   { value: "ACKNOWLEDGED", label: "Acknowledged" },
+  { value: "PARTIALLY_RECEIVED", label: "Part Received" },
+  { value: "FULLY_RECEIVED", label: "Received" },
   { value: "CLOSED", label: "Closed" },
   { value: "CANCELLED", label: "Cancelled" },
 ];
@@ -58,7 +70,25 @@ const COLUMNS: Column<PurchaseOrder>[] = [
   { header: "Status", primary: true, cell: (po) => <ProcStatus status={po.status} /> },
 ];
 
+type View = "orders" | "calendar";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "orders", label: "Orders" },
+  { value: "calendar", label: "Calendar" },
+];
+
+/* useSearchParams needs a Suspense boundary in the App Router. */
 export default function PurchaseOrdersPage() {
+  return (
+    <Suspense fallback={null}>
+      <PurchaseOrders />
+    </Suspense>
+  );
+}
+
+function PurchaseOrders() {
+  const router = useRouter();
+  const view: View = useSearchParams().get("view") === "calendar" ? "calendar" : "orders";
+  const canRaise = hasPermission("purchase_order.manage") && hasPermission("procurement.manage");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string | null>(null);
@@ -66,6 +96,7 @@ export default function PurchaseOrdersPage() {
   const [rows, setRows] = useState<PurchaseOrder[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [summary, setSummary] = useState<PurchaseOrderSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -88,6 +119,7 @@ export default function PurchaseOrdersPage() {
       setRows(answer.data);
       setTotal(answer.total);
       setCounts(answer.counts || {});
+      setSummary(answer.summary);
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load purchase orders."));
       throw failure;
@@ -104,8 +136,40 @@ export default function PurchaseOrdersPage() {
 
   return (
     <ListPage>
-      <ListPageHeader title="Purchase Orders" refreshing={loading} onRefresh={load} />
-      <ListToolbar search={search} onSearchChange={setSearch} placeholder="Search by PO number or vendor" />
+      <ListPageHeader
+        title="Purchase Orders"
+        refreshing={loading}
+        onRefresh={load}
+        actions={
+          <ViewSwitch
+            label="Purchase Orders view"
+            views={VIEWS}
+            active={view}
+            href={(v) => (v === "calendar" ? "/procurement/purchase-orders?view=calendar" : "/procurement/purchase-orders")}
+          />
+        }
+      />
+      <PurchaseOrderKpis summary={summary} />
+
+      {view === "calendar" ? (
+        /* Paying an instalment changes Paid and Overdue above. */
+        <PaymentCalendar title={false} onChanged={() => load().catch(() => {})} />
+      ) : (
+      <>
+      {/* New Purchase Order opens the form; POs from compared quotations
+          are still raised on the Procurement Desk. */}
+      <ListToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search by PO number or vendor"
+        trailing={
+          canRaise ? (
+            <PrimaryAction icon={<FiPlus size={14} />} onClick={() => router.push("/procurement/purchase-orders/new")}>
+              New Purchase Order
+            </PrimaryAction>
+          ) : undefined
+        }
+      />
 
       <TableCard>
         <QueueTabs
@@ -120,7 +184,7 @@ export default function PurchaseOrdersPage() {
         ) : error ? (
           <ErrorState text={error} onRetry={() => load().catch(() => {})} />
         ) : rows.length === 0 ? (
-          <Empty text={query || status ? "No purchase orders match." : "No purchase orders yet. They are generated from approved vendor selections on the Procurement Desk."} />
+          <Empty text={query || status ? "No purchase orders match." : "No purchase orders yet. Use New Purchase Order to raise one."} />
         ) : (
           <DataList rows={rows} columns={COLUMNS} rowKey={(po) => po.id} rowHref={(po) => `/procurement/purchase-orders/${po.id}`} />
         )}
@@ -134,6 +198,8 @@ export default function PurchaseOrdersPage() {
           noun="purchase orders"
         />
       </TableCard>
+      </>
+      )}
     </ListPage>
   );
 }

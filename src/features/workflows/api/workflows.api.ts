@@ -82,6 +82,8 @@ export interface Lead {
   lead_source_name?: string;
   /** Null on leads raised before it was asked. */
   product_category?: string | null;
+  /** The company the lead is for; null on leads from before leads had one. */
+  company_id?: string | null;
 
   creator_id: string;
   creator_name: string;
@@ -202,6 +204,9 @@ export const createLeadApi = async (payload: {
   state_id?: number | string;
   lead_source_id?: number | string;
   assigned_to_id?: string;
+  product_category?: string;
+  /** One of the person's companies (/profile/companies). */
+  company_id?: string;
 }): Promise<Lead> => {
   const { data } = await api.post("/api/v1/leads/", payload);
   return data.data || data;

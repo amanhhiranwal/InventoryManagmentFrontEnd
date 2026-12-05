@@ -6,14 +6,13 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 import { IoMdLogOut } from "react-icons/io";
 import { CgProfile } from "react-icons/cg";
-import { FaCaretDown } from "react-icons/fa";
 import { FiSun, FiMoon, FiMenu } from "react-icons/fi";
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import api from "@/lib/axios";
 import NotificationBell from "@/components/layout/NotificationBell";
-import { getCompanyProfileApi } from "@/features/proformaInvoices/api/proformaInvoices.api";
+import CompanySwitcher from "@/components/layout/CompanySwitcher";
 
 export default function Navbar() {
   const user = useAuthStore((state) => state.user);
@@ -26,18 +25,10 @@ export default function Navbar() {
     toggleSidebarOpen,
   } = useUIStore();
 
-  /* The seller's legal name (COMPANY_LEGAL_NAME in the backend .env) and the
-     user's role, shown beside the bell as in the design. */
-  const [companyName, setCompanyName] = useState("Enterprise Workspace");
+  /* The user's role, shown beside the bell as in the design. */
   const [roleName, setRoleName] = useState<string | null>(null);
 
   useEffect(() => {
-    getCompanyProfileApi()
-      .then((profile) => {
-        if (profile?.legal_name) setCompanyName(profile.legal_name);
-      })
-      .catch(() => {});
-
     api
       .get("/api/v1/profile/")
       .then((res) => {
@@ -119,14 +110,8 @@ export default function Navbar() {
       ============================================================ */}
 
       <div className="flex items-center gap-3 sm:gap-5">
-        {/* Company - the seller this workspace invoices as. */}
-        <div
-          className="hidden h-[31px] items-center gap-2 rounded-md border border-[#c4c4c4] bg-white px-2.5 text-[13px] font-medium text-[#141414] md:flex dark:border-[#17304a] dark:bg-[#071929] dark:text-slate-200"
-          title="Workspace"
-        >
-          <span className="max-w-[220px] truncate">{companyName}</span>
-          <FaCaretDown size={12} />
-        </div>
+        {/* Company - switch which company's screens you are working in. */}
+        <CompanySwitcher />
 
         <NotificationBell />
 

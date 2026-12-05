@@ -15,6 +15,7 @@ import {
 import * as XLSX from "xlsx";
 
 import api from "@/lib/axios";
+import { readActiveCompany } from "@/lib/activeCompany";
 
 import {
   capCode,
@@ -146,8 +147,10 @@ interface LeadDetails {
 
 interface LeadFormState extends LeadDetails {
   assignedToId: string;
-  /** From the categories of the user's own companies' products; optional. */
+  /** From the categories of the chosen company's products; optional. */
   productCategory: string;
+  /** The company the lead is for. Asked on a new lead; fixed after. */
+  companyId: string;
 }
 
 /** A lead nobody has started working: saved from an unfinished form. */
@@ -206,6 +209,7 @@ const EMPTY_FORM: LeadFormState = {
 
   assignedToId: "",
   productCategory: "",
+  companyId: "",
 };
 
 const EMPTY_FILTERS: LeadFilters = {
@@ -661,6 +665,9 @@ export default function LeadsPage() {
     Array<{ id: number | string; name: string }>
   >([]);
   const [productCategories, setProductCategories] = useState<string[]>([]);
+  /* The companies a lead may be for: the person's own (every one for a
+     super admin). Null until loaded. */
+  const [companies, setCompanies] = useState<{ id: string; name: string }[] | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -808,13 +815,29 @@ export default function LeadsPage() {
     }
   }, []);
 
-  /* The categories of the products of the user's own companies. */
-  const fetchProductCategories = useCallback(async () => {
+  /* The categories of the products of the company chosen on the form, or
+     of all the user's own companies while none is chosen. */
+  const fetchProductCategories = useCallback(
+    async (companyId?: string) => {
+      try {
+        const response = await api.get("/api/v1/leads/product-categories", {
+          params: companyId ? { company_id: companyId } : undefined,
+        });
+        setProductCategories(response.data?.data || []);
+      } catch {
+        addToast("Could not load the product categories.", "error");
+      }
+    },
+    [addToast],
+  );
+
+  const fetchCompanies = useCallback(async () => {
     try {
-      const response = await api.get("/api/v1/leads/product-categories");
-      setProductCategories(response.data?.data || []);
+      const response = await api.get("/api/v1/profile/companies");
+      setCompanies(response.data?.data || []);
     } catch {
-      addToast("Could not load the product categories.", "error");
+      setCompanies([]);
+      addToast("Could not load your companies.", "error");
     }
   }, [addToast]);
 
@@ -852,15 +875,20 @@ export default function LeadsPage() {
     fetchCustomerTypes();
     fetchStates();
     fetchLeadSources();
-    fetchProductCategories();
+    fetchCompanies();
   }, [
     fetchLeads,
     fetchUsers,
     fetchCustomerTypes,
     fetchStates,
     fetchLeadSources,
-    fetchProductCategories,
+    fetchCompanies,
   ]);
+
+  /* The categories follow the company on the form. */
+  useEffect(() => {
+    void fetchProductCategories(form.companyId || undefined);
+  }, [fetchProductCategories, form.companyId]);
 
   /* --------------------------------------------------------------------------
      CLOSE MENUS WHEN CLICKING OUTSIDE
@@ -1018,13 +1046,32 @@ export default function LeadsPage() {
     setForm((previous) => ({
       ...previous,
       [field]: value,
+      // Another company has its own categories.
+      ...(field === "companyId" && value !== previous.companyId ? { productCategory: "" } : {}),
     }));
   };
+
+  /* A new lead starts on the company picked at the top, or the person's
+     only company; with several and none picked they choose. */
+  const defaultCompanyId = () => {
+    const picked = readActiveCompany(currentUserId);
+    if (picked && companies?.some((c) => c.id === picked.id)) return picked.id;
+    return companies?.length === 1 ? companies[0].id : "";
+  };
+
+  /* The companies can arrive after the form opened. */
+  useEffect(() => {
+    if (pageMode !== "create" || !companies || form.companyId) return;
+    const picked = readActiveCompany(currentUserId);
+    const id = picked && companies.some((c) => c.id === picked.id) ? picked.id : companies.length === 1 ? companies[0].id : "";
+    if (id) setForm((previous) => ({ ...previous, companyId: id }));
+  }, [pageMode, companies, currentUserId, form.companyId]);
 
   const resetForm = () => {
     setForm({
       ...EMPTY_FORM,
       assignedToId: currentUserId || users[0]?.id || "",
+      companyId: defaultCompanyId(),
     });
   };
 
@@ -1053,6 +1100,7 @@ export default function LeadsPage() {
       ...details,
       assignedToId: lead.assigned_to_id || "",
       productCategory: lead.product_category || "",
+      companyId: lead.company_id || "",
     });
 
     setPageMode("edit");
@@ -1071,7 +1119,12 @@ export default function LeadsPage() {
      FORM VALIDATION
   -------------------------------------------------------------------------- */
 
-  const validateLeadForm = () => {
+  const validateLeadForm = (creating = false) => {
+    if (creating && companies && companies.length > 0 && !form.companyId) {
+      addToast("Choose the company this lead is for.", "warning");
+      return false;
+    }
+
     if (!form.contactName.trim()) {
       addToast("Full Name is required.", "warning");
       return false;
@@ -1175,6 +1228,8 @@ export default function LeadsPage() {
       assigned_to_id: form.assignedToId || undefined,
       // "" clears it on an edit; the server checks it is the company's own.
       product_category: form.productCategory,
+      // Read on create only: a lead keeps the company it was raised for.
+      company_id: form.companyId || undefined,
     };
   };
 
@@ -1223,7 +1278,7 @@ export default function LeadsPage() {
   const handleCreateLead = async (event: FormEvent) => {
     event.preventDefault();
 
-    if (!validateLeadForm()) return;
+    if (!validateLeadForm(true)) return;
 
     try {
       setSaving(true);
@@ -1841,6 +1896,8 @@ export default function LeadsPage() {
         states={availableStates}
         leadSources={leadSourceNames}
         productCategories={productCategories}
+        companies={companies || []}
+        companyLocked={pageMode !== "create"}
         saving={saving}
         onChange={updateForm}
         onSubmit={pageMode === "create" ? handleCreateLead : handleUpdateLead}
@@ -2655,6 +2712,8 @@ function LeadFormPage({
   states,
   leadSources,
   productCategories,
+  companies,
+  companyLocked,
   saving,
   onChange,
   onSubmit,
@@ -2671,6 +2730,10 @@ function LeadFormPage({
   states: string[];
   leadSources: string[];
   productCategories: string[];
+  /** The companies the lead may be for. */
+  companies: { id: string; name: string }[];
+  /** A saved lead keeps its company. */
+  companyLocked: boolean;
   saving: boolean;
   onChange: <K extends keyof LeadFormState>(
     field: K,
@@ -2979,6 +3042,51 @@ function LeadFormPage({
                 users={users}
                 onChange={(value) => onChange("assignedToId", value)}
               />
+
+              {companies.length > 0 && (
+                <div>
+                  <label
+                    htmlFor="lead-company"
+                    className="mb-1.5 block text-xs text-[#777777] dark:text-slate-400"
+                  >
+                    Company
+                    {!companyLocked && <span className="ml-0.5">*</span>}
+                  </label>
+
+                  <div className="relative">
+                    <select
+                      id="lead-company"
+                      value={form.companyId}
+                      required={!companyLocked}
+                      disabled={companyLocked}
+                      onChange={(event) => onChange("companyId", event.target.value)}
+                      className={`
+                        ${filterInput}
+                        appearance-none
+                        pr-9
+                        disabled:cursor-not-allowed
+                        disabled:opacity-60
+                      `}
+                    >
+                      <option value="">
+                        {companyLocked ? "Not set (raised before leads had one)" : "Select Company"}
+                      </option>
+
+                      {companies.map((company) => (
+                        <option key={company.id} value={company.id}>
+                          {company.name}
+                        </option>
+                      ))}
+
+                      {form.companyId && !companies.some((c) => c.id === form.companyId) && (
+                        <option value={form.companyId}>Another company</option>
+                      )}
+                    </select>
+
+                    <FiChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[#141414] dark:text-slate-400" />
+                  </div>
+                </div>
+              )}
 
               <FormSelect
                 label="Product Category"

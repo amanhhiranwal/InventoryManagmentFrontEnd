@@ -23,6 +23,7 @@ import { hasPermission } from "@/features/auth/utils/permissions";
 import {
   decidePurchaseOrderApi,
   downloadPurchaseOrderPdfApi,
+  poPdfUnavailable,
   errorDetail,
   getProcurementMetaApi,
   getPurchaseOrderApi,
@@ -239,6 +240,8 @@ export default function PurchaseOrderDetailPage() {
 
   const pdf = async () => {
     if (!po) return;
+    const unavailable = poPdfUnavailable(po.status);
+    if (unavailable) return addToast(unavailable, "info");
     setPrinting(true);
     try {
       await downloadPurchaseOrderPdfApi(po.id, po.po_number);
@@ -266,7 +269,14 @@ export default function PurchaseOrderDetailPage() {
         subtitle={`To ${po.vendor_name}${po.requester_name ? `, for ${po.requester_name}'s ${po.pr_number}` : ""}`}
         actions={
           <>
-            <button type="button" onClick={pdf} disabled={printing} className={OUTLINE}>
+            <button
+              type="button"
+              onClick={pdf}
+              disabled={printing}
+              aria-disabled={poPdfUnavailable(po.status) ? true : undefined}
+              title={poPdfUnavailable(po.status)}
+              className={`${OUTLINE} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:bg-white`}
+            >
               <FiDownload size={13} /> {printing ? "Preparing..." : "Download PDF"}
             </button>
             {manage && po.status === "DRAFT" && (
@@ -304,16 +314,8 @@ export default function PurchaseOrderDetailPage() {
           steps={po.approvals || []}
           requestedBy={po.created_by_name}
           requestedAt={po.submitted_at}
-          reason={
-            po.status === "PENDING_APPROVAL"
-              ? `${money(po.grand_total, po.currency)} to ${po.vendor_name}: by amount it goes to ${(po.approvals || [])
-                  .filter((s) => s.round === Math.max(...(po.approvals || []).map((x) => x.round)))
-                  .map((s) => s.step_label)
-                  .join(", then ")}. A rejection needs remarks and returns it to the purchase team as a draft.`
-              : po.approved_at
-                ? "Approved. It goes to accounts, who record the payments as they fall due."
-                : "Rejected and returned to the purchase team as a draft."
-          }
+          // Pending and approved show only the steps; a rejection still says where it went.
+          reason={po.status === "PENDING_APPROVAL" || po.approved_at ? undefined : "Rejected and returned to the purchase team as a draft."}
           actions={
             po.can_decide ? (
               <>

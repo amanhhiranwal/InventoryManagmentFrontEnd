@@ -84,8 +84,8 @@ export function RequisitionSummary({ pr }: { pr: Requisition }) {
         <Group
           title="Budget and vendor"
           entries={[
-            ["Budget code", pr.budget_code],
-            ["Budget available", pr.budget_available != null ? money(pr.budget_available) : null],
+            ["Project / budget code", pr.budget_code],
+            ["Project budget", pr.budget_available != null ? money(pr.budget_available) : null],
             ["Budgeted", pr.budgeted === true ? "Yes" : pr.budgeted === false ? "No" : null],
             ["Preferred vendor", pr.preferred_vendor_name],
             ["Why this vendor", pr.preferred_vendor_reason, true],

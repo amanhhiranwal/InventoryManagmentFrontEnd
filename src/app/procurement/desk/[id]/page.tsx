@@ -36,6 +36,7 @@ import DataList from "@/features/procurement/components/DataList";
 import { ActivityHistory } from "@/features/procurement/components/ApprovalAndActivity";
 import { DetailHeader, ProcurementTrack } from "@/features/procurement/components/DetailParts";
 import { RequisitionLines, RequisitionSummary } from "@/features/procurement/components/RequisitionView";
+import StockFirstPanel from "@/features/procurement/components/StockFirstPanel";
 import {
   Empty,
   ErrorState,
@@ -197,6 +198,9 @@ export default function ProcurementWorkspacePage() {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
+          {!closed && (
+            <StockFirstPanel requisitionId={ws.id} department={ws.department_name || ws.requester_name || "the requester"} onIssued={load} />
+          )}
           <Panel title={`Vendor Quotations (${latestQuotes.length})`}>
             {ws.quotations.length === 0 ? (
               <Empty text="No quotations entered yet. Collect them offline from vendors, then use Add Quotation to enter each one." />

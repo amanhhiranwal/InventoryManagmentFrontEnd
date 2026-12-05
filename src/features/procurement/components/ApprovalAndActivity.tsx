@@ -52,8 +52,8 @@ export function ApprovalBanner({
   steps: ApprovalStepRow[];
   requestedBy?: string | null;
   requestedAt?: string | null;
-  /** One sentence on why it goes where it goes. */
-  reason: string;
+  /** One sentence on why it goes where it goes; left out, only the steps show. */
+  reason?: string;
   /** The decision buttons, for the person whose turn it is. */
   actions?: ReactNode;
 }) {
@@ -80,7 +80,7 @@ export function ApprovalBanner({
             </span>
             {requestedAt && <span>on {formatDateTime(requestedAt)}</span>}
           </p>
-          <p className="mt-1.5 max-w-[620px] text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{reason}</p>
+          {reason && <p className="mt-1.5 max-w-[620px] text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{reason}</p>}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>

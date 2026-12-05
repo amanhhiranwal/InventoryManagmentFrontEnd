@@ -348,6 +348,10 @@ export interface DeskKpis {
 
 export interface Workspace extends Requisition {
   quotations: Quotation[];
+  /** How much of each line is on live POs, by requisition item id: a line may be split across vendors. */
+  ordered_quantities?: Record<string, number>;
+  /** How much of each line is issued, or about to be, from stock. */
+  issued_quantities?: Record<string, number>;
   collections: {
     reference: string;
     vendors: string[];
@@ -452,6 +456,10 @@ export interface Vendor {
   product_categories: string[];
   brands: string[];
   payment_terms?: string | null;
+  /** The usual terms as chosen on the form (the same choices as a PO's). */
+  payment_term_type?: string | null;
+  advance_percent?: number | null;
+  payment_mode?: string | null;
   credit_days?: number | null;
   freight_terms?: string | null;
   lead_time_days?: number | null;
@@ -492,7 +500,19 @@ export const getVendorsApi = async (params: Record<string, unknown>) =>
     counts: Record<string, number>;
     vendor_types: string[];
     statuses: string[];
+    summary: VendorSummary;
   };
+
+/** The Vendors KPI row, across every vendor (not the page on screen). */
+export interface VendorSummary {
+  total: number;
+  usable: number;
+  waiting: number;
+  stopped: number;
+  documents_missing: number;
+  spend: number;
+  buying_from: number;
+}
 export const getVendorApi = async (id: number | string): Promise<Vendor> =>
   (await api.get(`/api/v1/vendors/${id}`)).data.data;
 export const saveVendorApi = async (payload: Record<string, unknown>, id?: number) =>
@@ -750,8 +770,45 @@ export interface PaymentInstalment {
   returned_by_name?: string | null;
   paid_at?: string | null;
   paid_by_name?: string | null;
+  /** What accounts recorded on marking it paid. */
+  paid_reference?: string | null;
+  paid_on?: string | null;
+  proof?: StoredAttachment[];
   remarks?: string | null;
 }
+
+/** One instalment for its detail page: with its PO, the schedule and its history. */
+export interface PaymentDetail extends PaymentInstalment {
+  stage: string;
+  overdue: boolean;
+  purchase_order: {
+    id: number;
+    po_number: string;
+    status: string;
+    vendor_name?: string | null;
+    vendor_gstin?: string | null;
+    vendor_address?: string | null;
+    grand_total: number;
+    payment_terms?: string | null;
+    pr_number?: string | null;
+    created_by_name?: string | null;
+    paid: number;
+  };
+  schedule: PaymentInstalment[];
+  history: ActivityRow[];
+  can_submit: boolean;
+  can_approve: boolean;
+}
+
+/** What accounts record when marking an instalment paid; all optional. */
+export interface PaidDetails {
+  paid_reference?: string;
+  paid_on?: string;
+  proof?: StoredAttachment[];
+}
+
+export const getPaymentDetailApi = async (poId: number | string, paymentId: number | string): Promise<PaymentDetail> =>
+  (await api.get(`/api/v1/purchase-orders/${poId}/payments/${paymentId}`)).data.data;
 
 /** PENDING (procurement to submit) -> SUBMITTED (with accounts) ->
     APPROVED -> PAID; accounts may send a submission back (RETURNED). */
@@ -764,23 +821,135 @@ export const paymentActionApi = async (
   paymentId: number,
   action: PaymentAction,
   remarks?: string,
+  paid?: PaidDetails,
 ) =>
-  (await api.post(`/api/v1/purchase-orders/${poId}/payments/${paymentId}/action`, { action, remarks })).data as {
+  (await api.post(`/api/v1/purchase-orders/${poId}/payments/${paymentId}/action`, { action, remarks, ...paid })).data as {
     data: PurchaseOrder;
     message: string;
   };
+
+/** The Purchase Orders KPI row, across every PO (not the page on screen). */
+export interface PurchaseOrderSummary {
+  committed: { count: number; value: number };
+  pending_approval: { count: number; value: number };
+  to_receive: { count: number; value: number };
+  received: { count: number; value: number };
+  paid: { value: number; outstanding: number };
+  overdue_payments: { count: number; value: number };
+}
 
 export const getPurchaseOrdersApi = async (params: Record<string, unknown>) =>
   (await api.get("/api/v1/purchase-orders", { params })).data as {
     data: PurchaseOrder[];
     total: number;
     counts: Record<string, number>;
+    summary: PurchaseOrderSummary;
   };
+/** New Purchase Order: the caller's companies, each with its Bill To and warehouses. */
+export interface PurchaseOrderFormMeta {
+  companies: {
+    id: string;
+    name: string;
+    bill_to: string;
+    warehouses: { id: string; name: string; address: string }[];
+  }[];
+  terms: string[];
+  gst_rates: number[];
+}
+export interface CatalogueItem {
+  sku: string;
+  name: string | null;
+  unit: string | null;
+  hsn: string | null;
+  has_serials: boolean;
+}
+export const getPurchaseOrderFormMetaApi = async (): Promise<PurchaseOrderFormMeta> =>
+  (await api.get("/api/v1/purchase-orders/form-meta")).data.data;
+export const getPurchaseOrderCatalogueApi = async (companyId: string, search?: string): Promise<CatalogueItem[]> =>
+  (await api.get("/api/v1/purchase-orders/catalogue", { params: { company_id: companyId, search: search || undefined } })).data.data;
+/** An approved desk requisition with lines still to order. */
+export interface RequisitionOption {
+  id: number;
+  pr_number: string;
+  purpose: string | null;
+  company_name: string | null;
+  requester_name: string | null;
+  required_by: string | null;
+  open_lines: number;
+}
+/** A vendor's latest quotation line on a requisition line. */
+export interface QuotedLine {
+  quantity: number;
+  unit_rate: number;
+  gst_rate: number;
+  discount_amount: number;
+  total: number;
+}
+/** What New Purchase Order fills in from a chosen requisition. */
+export interface RequisitionPrefill {
+  id: number;
+  pr_number: string;
+  company_id: string | null;
+  department_id: number | null;
+  purchase_type: string;
+  required_by: string | null;
+  delivery_location: string | null;
+  purpose: string | null;
+  preferred_vendor_id: number | null;
+  items: {
+    id: number;
+    product_name: string;
+    sku: string | null;
+    hsn: string | null;
+    uom: string;
+    quantity: number;
+    est_unit_price: number | null;
+    tax_percent: number | null;
+  }[];
+  quotations: {
+    id: number;
+    quotation_number: string;
+    version_label: string | null;
+    vendor_id: number;
+    vendor_name: string;
+    valid_until: string | null;
+    expired: boolean;
+    lines: Record<string, QuotedLine>;
+  }[];
+}
+export const getPurchaseOrderRequisitionsApi = async (): Promise<RequisitionOption[]> =>
+  (await api.get("/api/v1/purchase-orders/requisitions")).data.data;
+export const getPurchaseOrderRequisitionPrefillApi = async (id: number | string): Promise<RequisitionPrefill> =>
+  (await api.get(`/api/v1/purchase-orders/requisitions/${id}`)).data.data;
+/** A draft PO from the New Purchase Order form; the server prices it and builds the schedule. */
+export const createDirectPurchaseOrderApi = async (payload: Record<string, unknown>) =>
+  (await api.post("/api/v1/purchase-orders/direct", payload)).data as { data: PurchaseOrder; message: string };
 export const getPurchaseOrderApi = async (id: number | string): Promise<PurchaseOrder> =>
   (await api.get(`/api/v1/purchase-orders/${id}`)).data.data;
 /** A draft PO from a vendor's quotation, for the chosen lines, with its payment terms. */
 export const createPurchaseOrderApi = async (payload: Record<string, unknown>) =>
   (await api.post("/api/v1/purchase-orders", payload)).data as { data: PurchaseOrder; message: string };
+/** Per line of an approved requisition: what is open and what is in stock, store by store. */
+export interface RequisitionStockLine {
+  requisition_item_id: number;
+  product_name: string;
+  sku?: string | null;
+  has_serials: boolean;
+  needed: number;
+  ordered: number;
+  issued: number;
+  open: number;
+  available: number;
+  stores: { warehouse_id: string; warehouse_name: string; available: number }[];
+}
+export const getRequisitionStockApi = async (requisitionId: number | string): Promise<RequisitionStockLine[]> =>
+  (await api.get(`/api/v1/procurement/requisitions/${requisitionId}/stock`)).data.data;
+/** One draft PO per vendor, from the vendor chosen for each line; all or none. */
+export const createVendorPurchaseOrdersApi = async (requisitionId: number, orders: Record<string, unknown>[]) =>
+  (await api.post(`/api/v1/procurement/requisitions/${requisitionId}/purchase-orders`, { orders })).data as {
+    data: PurchaseOrder[];
+    message: string;
+  };
 export const decidePurchaseOrderApi = async (id: number, decision: "APPROVE" | "REJECT", remarks?: string) =>
   (await api.post(`/api/v1/purchase-orders/${id}/decision`, { decision, remarks })).data as {
     data: PurchaseOrder;
@@ -813,6 +982,10 @@ export interface CalendarPayment {
   returned_reason?: string | null;
   returned_by_name?: string | null;
   paid_by_name?: string | null;
+  paid_reference?: string | null;
+  paid_on?: string | null;
+  proof?: StoredAttachment[];
+  remarks?: string | null;
 }
 
 export interface PaymentCalendar {
@@ -857,6 +1030,15 @@ export const purchaseOrderActionApi = async (id: number, action: string, remarks
     data: PurchaseOrder;
     message: string;
   };
+/** A PO has a PDF only once approved; the server refuses it before that. */
+const PDF_READY = ["APPROVED", "SENT", "ACKNOWLEDGED", "PARTIALLY_RECEIVED", "FULLY_RECEIVED", "CLOSED"];
+/** Why this PO's PDF cannot be downloaded yet, or undefined when it can. */
+export const poPdfUnavailable = (status: string) =>
+  PDF_READY.includes(status)
+    ? undefined
+    : status === "CANCELLED"
+      ? "This PO is cancelled, so it has no PDF."
+      : "The PO's PDF can be downloaded once the PO is approved.";
 export const downloadPurchaseOrderPdfApi = async (id: number, number: string) => {
   const response = await api.get(`/api/v1/purchase-orders/${id}/pdf`, { responseType: "blob", timeout: 60000 });
   const url = URL.createObjectURL(response.data as Blob);

@@ -164,7 +164,7 @@ export default function ApprovalMatrixPage() {
     <ListPage>
       <PageHeader
         title="PR Approval Matrix"
-        description="Who approves a purchase order, by its total. The requisition itself is confirmed by the requester's reporting manager. Orders already in approval keep the chain they were given."
+        description="Who approves a purchase order, by its total. Reporting Manager and Department Head are those of the procurement person who raised the PO; the requisition itself is confirmed by the requester's reporting manager. Orders already in approval keep the chain they were given."
       />
 
       <div className="overflow-hidden rounded-xl bg-white dark:border dark:border-[#17304a] dark:bg-[#071929]">

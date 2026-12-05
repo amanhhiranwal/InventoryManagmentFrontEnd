@@ -15,7 +15,8 @@ import { ListPage, ListPageHeader, ListToolbar, PrimaryAction, TableCard } from 
 import Pagination from "@/components/crm/Pagination";
 import QueueTabs from "@/components/crm/QueueTabs";
 import { hasPermission } from "@/features/auth/utils/permissions";
-import { errorDetail, getVendorsApi, type Vendor } from "@/features/procurement/api/procurement.api";
+import { errorDetail, getVendorsApi, type Vendor, type VendorSummary } from "@/features/procurement/api/procurement.api";
+import KpiCards, { compactMoney } from "@/features/procurement/components/KpiCards";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, ProcStatus, humanize } from "@/features/procurement/components/shared";
 
@@ -71,6 +72,7 @@ export default function VendorsPage() {
   const [rows, setRows] = useState<Vendor[]>([]);
   const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Record<string, number>>({});
+  const [summary, setSummary] = useState<VendorSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
@@ -94,6 +96,7 @@ export default function VendorsPage() {
       setRows(answer.data);
       setTotal(answer.total);
       setCounts(answer.counts || {});
+      setSummary(answer.summary);
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load vendors."));
       throw failure;
@@ -111,6 +114,31 @@ export default function VendorsPage() {
   return (
     <ListPage>
       <ListPageHeader title="Vendors" refreshing={loading} onRefresh={load} />
+      <KpiCards
+        label="Vendor KPIs"
+        cards={[
+          { label: "Vendors", value: summary ? summary.total : "—", caption: "on record" },
+          { label: "Can Buy From", value: summary ? summary.usable : "—", caption: "approved or active" },
+          {
+            label: "Awaiting Verification",
+            value: summary ? summary.waiting : "—",
+            caption: "draft or pending",
+            warn: !!summary && summary.waiting > 0,
+          },
+          { label: "On Hold / Blocked", value: summary ? summary.stopped : "—", caption: "cannot be bought from", warn: !!summary && summary.stopped > 0 },
+          {
+            label: "Papers Missing",
+            value: summary ? summary.documents_missing : "—",
+            caption: "GST, PAN or bank proof",
+            warn: !!summary && summary.documents_missing > 0,
+          },
+          {
+            label: "Spend",
+            value: summary ? compactMoney(summary.spend) : "—",
+            caption: summary ? `approved POs with ${summary.buying_from} vendor${summary.buying_from === 1 ? "" : "s"}` : "loading",
+          },
+        ]}
+      />
       <ListToolbar
         search={search}
         onSearchChange={setSearch}

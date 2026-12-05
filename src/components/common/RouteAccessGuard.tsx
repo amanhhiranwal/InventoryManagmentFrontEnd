@@ -92,8 +92,15 @@ export default function RouteAccessGuard({ children }: { children: ReactNode }) 
   }, [user?.id, superAdmin]);
 
   const owner = access ? owningPath(pathname, access.menuPaths) : null;
+  /* A purchase order's own page is opened by its approvers (a manager,
+     department head, finance, founder) who need not have the Purchase
+     Orders menu; the server decides who may see each PO. */
+  const recordPage =
+    /^\/procurement\/purchase-orders\/\d+$/.test(pathname) ||
+    /* A payment's page, opened from either team's calendar. */
+    /^\/accounts\/payment-approvals\/\d+\/\d+$/.test(pathname);
   const blocked =
-    !superAdmin && !!access && !!owner && !access.allowedPaths.includes(owner);
+    !superAdmin && !!access && !!owner && !recordPage && !access.allowedPaths.includes(owner);
   const firstAllowed = access?.allowedPaths[0];
 
   /* Everyone lands on the dashboard after signing in; a role without it is

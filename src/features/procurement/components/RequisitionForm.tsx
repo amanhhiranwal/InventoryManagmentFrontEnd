@@ -304,11 +304,11 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
           >
             {/* One block per line, fields in a grid that reflows with the
                 width - a table this wide only fitted by scrolling sideways. */}
-            {/* One row per line: what is being bought, how many, at what
-                price. SKU, brand, model and specification sit behind "Add
-                details" under the row, open when a line already has them. */}
+            {/* One block per line: the product, how many, and its
+                specification, always shown. SKU, brand and model sit behind
+                "Add details", open when a line already has them. */}
             <div className={`hidden gap-2 px-[9px] pb-1.5 text-[11px] text-[#777777] md:grid dark:text-slate-400 ${LINE_GRID}`}>
-              <span>Item *</span>
+              <span>Product *</span>
               <span>Qty *</span>
               <span>Unit</span>
               <span className="sr-only">Remove</span>
@@ -316,14 +316,14 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
             <ol className="space-y-2">
               {lines.map((line, index) => {
                 const n = index + 1;
-                const hasDetails = Boolean(line.sku || line.brand || line.model || line.specification);
+                const hasDetails = Boolean(line.sku || line.brand || line.model);
                 const open = details[index] ?? hasDetails;
                 return (
                   <li key={index} className="rounded-lg border border-[#ececec] p-2 dark:border-[#17304a]">
                     <div className={`grid grid-cols-2 items-end gap-2 ${LINE_GRID}`}>
                       <label className="col-span-2 block md:col-span-1">
-                        <span className={`${LINE_LABEL} md:sr-only`}>Item {n} *</span>
-                        <input className={CELL} placeholder="What is needed" value={line.product_name} onChange={(e) => setLine(index, { product_name: e.target.value })} />
+                        <span className={`${LINE_LABEL} md:sr-only`}>Product {n} *</span>
+                        <input className={CELL} placeholder="e.g. Laptop, office chair, toner cartridge" value={line.product_name} onChange={(e) => setLine(index, { product_name: e.target.value })} />
                       </label>
                       <label className="block">
                         <span className={`${LINE_LABEL} md:sr-only`}>Qty *</span>
@@ -347,8 +347,19 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
                       </button>
                     </div>
 
+                    <label className="mt-2 block">
+                      <span className={LINE_LABEL}>Specification</span>
+                      <textarea
+                        rows={2}
+                        className={`${CELL} h-auto min-h-[56px] resize-y py-2`}
+                        placeholder="Size, configuration, colour, standard - whatever the vendor needs to quote the right thing"
+                        value={line.specification || ""}
+                        onChange={(e) => setLine(index, { specification: e.target.value })}
+                      />
+                    </label>
+
                     {open ? (
-                      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-dashed border-[#ececec] pt-2 sm:grid-cols-4 dark:border-[#17304a]">
+                      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-dashed border-[#ececec] pt-2 sm:grid-cols-3 dark:border-[#17304a]">
                         <label className="block">
                           <span className={LINE_LABEL}>SKU</span>
                           <input className={CELL} value={line.sku || ""} onChange={(e) => setLine(index, { sku: e.target.value })} />
@@ -361,10 +372,6 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
                           <span className={LINE_LABEL}>Model</span>
                           <input className={CELL} value={line.model || ""} onChange={(e) => setLine(index, { model: e.target.value })} />
                         </label>
-                        <label className="col-span-2 block sm:col-span-1">
-                          <span className={LINE_LABEL}>Specification</span>
-                          <input className={CELL} value={line.specification || ""} onChange={(e) => setLine(index, { specification: e.target.value })} />
-                        </label>
                       </div>
                     ) : (
                       <button
@@ -372,7 +379,7 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
                         onClick={() => setDetails((c) => { const next = [...c]; next[index] = true; return next; })}
                         className="mt-1.5 text-[11px] font-medium text-[#233353] hover:underline dark:text-sky-300"
                       >
-                        + Add details (SKU, brand, model, specification)
+                        + Add SKU, brand or model
                       </button>
                     )}
                   </li>
