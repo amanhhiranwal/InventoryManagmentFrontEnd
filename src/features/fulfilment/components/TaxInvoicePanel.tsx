@@ -232,11 +232,14 @@ function InvoiceForm({
     vehicle_number: draft.vehicle_number || "",
   });
   const [ship, setShip] = useState<InvoiceAddress>(draft.ship_to || {});
+  /* The ship-to is shown as the PI (or order) has it; changing it is a
+     separate step, for those allowed to. */
+  const [editingShip, setEditingShip] = useState(false);
   const [company, setCompany] = useState(form.company_id || "");
   const [saving, setSaving] = useState(false);
 
   const missing = FIELDS.filter((f) => f.required && !String(values[f.key] || "").trim()).map((f) => f.label);
-  if (!form.company_id && !company) missing.unshift("Invoicing company");
+  if (!form.company_id && !company) missing.unshift("Selling company");
 
   const generate = async () => {
     if (missing.length) return addToast(`Fill in ${missing.join(", ")}.`, "error");
@@ -245,7 +248,7 @@ function InvoiceForm({
       const answer = await generateTaxInvoiceApi(orderId, {
         ...values,
         buyer_order_date: values.buyer_order_date || null,
-        ...(form.can_edit_ship_to ? { ship_to: ship } : {}),
+        ...(form.can_edit_ship_to && editingShip ? { ship_to: ship } : {}),
         ...(form.company_id ? {} : { company_id: company }),
       });
       addToast(answer.message, "success");
@@ -290,13 +293,17 @@ function InvoiceForm({
 
         {!form.company_id && (
           <label className="block">
-            <span className={LABEL}>Invoicing company <span className="text-rose-500">*</span></span>
+            <span className={LABEL}>Selling company <span className="text-rose-500">*</span></span>
             <select className={FIELD} value={company} required onChange={(e) => setCompany(e.target.value)}>
-              <option value="">Choose the company raising it</option>
+              <option value="">Choose which of our companies is selling</option>
               {(form.companies || []).map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
             </select>
+            <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">
+              Its name, GSTIN and invoice number series go on the invoice. Asked because this order does not record
+              which of our companies is selling it.
+            </span>
           </label>
         )}
 
@@ -309,12 +316,13 @@ function InvoiceForm({
               <span className="font-normal text-slate-400">As on {draft.pi_number}</span>
             )}
           </span>
-          <textarea
-            rows={2}
+          <input
+            type="text"
             maxLength={500}
             required
-            className={`${FIELD} h-auto resize-y py-2 leading-snug`}
+            className={FIELD}
             value={values.mode_of_payment}
+            title={values.mode_of_payment}
             onChange={(e) => set("mode_of_payment", e.target.value)}
           />
         </label>
@@ -334,12 +342,26 @@ function InvoiceForm({
           <p className={LABEL}>Buyer (Bill to)</p>
           <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{draft.party || "—"}</p>
           <p className="mt-0.5 text-[12px] text-[#777777] dark:text-slate-400">
-            {addressText(draft.bill_to) || "No address on the PI"}
+            {addressText(draft.bill_to) || "No address on the PI or the order"}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 p-3 dark:border-[#17304a]">
-          <p className={LABEL}>Consignee (Ship to)</p>
-          {form.can_edit_ship_to ? (
+          <p className={`${LABEL} flex items-center justify-between gap-2`}>
+            <span>Consignee (Ship to)</span>
+            {form.can_edit_ship_to && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (editingShip) setShip(draft.ship_to || {});
+                  setEditingShip((v) => !v);
+                }}
+                className="rounded px-1 font-semibold text-[#233353] hover:underline dark:text-sky-300"
+              >
+                {editingShip ? "Keep the PI's" : "Change"}
+              </button>
+            )}
+          </p>
+          {form.can_edit_ship_to && editingShip ? (
             <div className="grid grid-cols-2 gap-2">
               {(["street", "city", "state", "pin"] as const).map((k) => (
                 <input
@@ -356,7 +378,7 @@ function InvoiceForm({
             <>
               <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{draft.party || "—"}</p>
               <p className="mt-0.5 text-[12px] text-[#777777] dark:text-slate-400">
-                {addressText(draft.ship_to) || "No address on the PI"}
+                {addressText(draft.ship_to) || "No address on the PI or the order"}
               </p>
             </>
           )}
