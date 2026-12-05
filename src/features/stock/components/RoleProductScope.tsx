@@ -101,7 +101,7 @@ export default function RoleProductScope({ roleId, roleName, canManage }: { role
       ) : chosen === null ? (
         <p className="text-xs text-slate-400">Loading...</p>
       ) : (
-        <fieldset className="space-y-2" disabled={!canManage}>
+        <fieldset className="relative space-y-2" disabled={!canManage}>
           <legend className="sr-only">Products shown for {roleName || "the role"}</legend>
           {OPTIONS.map((option) => (
             <label

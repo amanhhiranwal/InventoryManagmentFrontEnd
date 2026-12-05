@@ -14,6 +14,8 @@ interface SearchableMultiSelectProps {
   onChange: (ids: string[]) => void;
   placeholder?: string;
   label?: string;
+  /** Names the picker for screen readers when there is no visible label. */
+  ariaLabel?: string;
 }
 
 export default function SearchableMultiSelect({
@@ -22,6 +24,7 @@ export default function SearchableMultiSelect({
   onChange,
   placeholder = "Select options...",
   label,
+  ariaLabel,
 }: SearchableMultiSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -33,8 +36,15 @@ export default function SearchableMultiSelect({
         setIsOpen(false);
       }
     }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") setIsOpen(false);
+    }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
   }, []);
 
   const filteredOptions = options.filter((opt) =>
@@ -64,6 +74,12 @@ export default function SearchableMultiSelect({
         <button
           type="button"
           onClick={() => setIsOpen(!isOpen)}
+          aria-label={
+            ariaLabel || label
+              ? `${ariaLabel || label}: ${selectedNames.length ? selectedNames.join(", ") : placeholder}`
+              : undefined
+          }
+          aria-expanded={isOpen}
           className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-[#0d2336] bg-slate-50/50 dark:bg-[#071929]/50 px-3.5 py-2.5 text-left text-sm text-slate-900 dark:text-white outline-none transition-all focus:border-primary focus:bg-white dark:focus:border-primary-hover dark:focus:bg-[#071929] cursor-pointer"
         >
           <span className="truncate pr-4 text-xs">

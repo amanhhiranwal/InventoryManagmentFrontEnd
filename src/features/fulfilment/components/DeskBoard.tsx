@@ -102,12 +102,15 @@ export default function DeskBoard({
   approveLabel?: string | ((order: DeskOrder) => string);
   rejectLabel?: string;
   emptyNote: string;
-  /** Accounts: the day the money arrived, needed to approve. */
-  askReceivedDate?: boolean;
+  /** Accounts: the day the money arrived, needed to approve - for every
+      order, or only those this says (not the tax invoice step). */
+  askReceivedDate?: boolean | ((order: DeskOrder) => boolean);
   /** Orders whose received date may be left empty (the server agrees). */
   receivedDateOptional?: (order: DeskOrder) => boolean;
 }) {
   const { addToast } = useUIStore();
+  const asksDate = (order: DeskOrder) =>
+    typeof askReceivedDate === "function" ? askReceivedDate(order) : askReceivedDate;
 
   const [queue, setQueue] = useState<DeskQueue | null>(null);
   const [loading, setLoading] = useState(true);
@@ -175,7 +178,7 @@ export default function DeskBoard({
       return;
     }
 
-    if (approve && askReceivedDate && !receivedDate && !receivedDateOptional?.(order)) {
+    if (approve && asksDate(order) && !receivedDate && !receivedDateOptional?.(order)) {
       addToast("Enter the date the payment was received.", "error");
       return;
     }
@@ -190,7 +193,7 @@ export default function DeskBoard({
         approve
           ? {
               ...action.extra,
-              ...(askReceivedDate && receivedDate ? { received_date: receivedDate } : {}),
+              ...(asksDate(order) && receivedDate ? { received_date: receivedDate } : {}),
             }
           : undefined,
       );
@@ -458,7 +461,7 @@ export default function DeskBoard({
           rejectLabel={rejectLabel}
           remarks={remarks}
           onRemarks={setRemarks}
-          receivedDate={askReceivedDate ? receivedDate : null}
+          receivedDate={asksDate(selected) ? receivedDate : null}
           receivedDateRequired={!receivedDateOptional?.(selected)}
           onReceivedDate={setReceivedDate}
           deciding={deciding}

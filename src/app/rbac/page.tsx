@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import { AxiosError } from "axios";
 import {
   getRolesApi,
@@ -39,6 +39,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import Modal from "@/components/ui/Modal";
 import RoleProductScope from "@/features/stock/components/RoleProductScope";
 import RoleStoreAccess from "@/features/stock/components/RoleStoreAccess";
+import PeopleAccess from "@/features/rbac/components/PeopleAccess";
 
 function CustomCheckbox({
   checked,
@@ -134,6 +135,11 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
   "coordination_desk.read": [
     { key: "order.pending_approval.read", title: "View Pending Approvals (read only)" },
   ],
+  /* Accounts raise the tax invoice with the PI's ship-to; changing it is its
+     own tick (app/core/fulfilment.py EDIT_SHIP_TO), checked on the server. */
+  "payment_desk.read": [
+    { key: "tax_invoice.edit_ship_to", title: "Change the Ship-to on Tax Invoices" },
+  ],
 };
 
 /** Actions keyed by the page's path, for pages whose ticks don't follow
@@ -156,6 +162,8 @@ const PATH_ACTIONS: Record<string, { key: string; title: string }[]> = {
     { key: "stock.opening.approve", title: "Approve Opening Stock" },
     { key: "vendor_return.create", title: "Prepare Vendor Returns" },
     { key: "vendor_return.approve", title: "Approve Vendor Returns (stock goes back)" },
+    { key: "department_issue.create", title: "Ask to Issue Requisitioned Items from Stock" },
+    { key: "department_issue.approve", title: "Approve Issues to Departments (stock goes out)" },
   ],
   /* Reserving is a sales/warehouse act, working the dispatch order is
      logistics', and committing it - the moment stock leaves - is its own
@@ -168,23 +176,109 @@ const PATH_ACTIONS: Record<string, { key: string; title: string }[]> = {
   ],
 };
 
+/** A row of the matrix: a page, or an action inside the page above it. */
+type MatrixRow = DBMenuItem & { action?: boolean };
+
+/** Plain names for the verbs the permission catalogue uses. */
+const VERBS: Record<string, string> = {
+  create: "Create",
+  update: "Edit",
+  delete: "Delete",
+  write: "Create & Edit",
+  bulk_upload: "Bulk Upload",
+  approve: "Approve",
+  manage: "Manage",
+  post: "Post",
+  pay: "Record Payments for",
+  menu: "Show Menu Group for",
+  read: "Open",
+};
+
+const titleCase = (text: string) => text.replace(/\b\w/g, (c) => c.toUpperCase());
+
+/** "lead.delete" under Leads reads "Delete Leads". */
+function actionTitle(key: string, pageTitle: string) {
+  const action = key.split(".").slice(1).join(".");
+  const verb = VERBS[action] || titleCase(action.replace(/[._]/g, " "));
+  return `${verb} ${pageTitle || titleCase(key.split(".")[0].replace(/_/g, " "))}`;
+}
+
+/** The ticks a page carries beyond opening it: the hand-written ones
+    (PATH_ACTIONS / PAGE_ACTIONS, which have tailored names), then every
+    other permission in the catalogue that shares the page's prefix. */
+type ExtraActions = Record<string, { key: string; title: string }[]>;
+
 /** The pages a menu group grants. A group with sub-pages grants those; a
     standalone page (Dashboard, Customers...) grants itself. Each page is
-    followed by any actions that need their own tick. */
-function groupPages(group: DBMenuItem): DBMenuItem[] {
+    followed by its actions, each needing its own tick. */
+function groupPages(group: DBMenuItem, extra: ExtraActions = {}): MatrixRow[] {
   const pages =
     group.children && group.children.length > 0 ? group.children : [group];
 
   return pages.flatMap((page) => [
     page,
-    ...(PATH_ACTIONS[page.path || ""] || PAGE_ACTIONS[page.permission_key || ""] || []).map((action) => ({
+    ...[
+      ...(PATH_ACTIONS[page.path || ""] || PAGE_ACTIONS[page.permission_key || ""] || []),
+      ...(extra[page.id] || []),
+    ].map((action) => ({
       ...page,
       id: `${page.id}:${action.key}`,
       title: action.title,
       permission_key: action.key,
       children: [],
+      action: true,
     })),
   ]);
+}
+
+/** Places every permission in the catalogue on the matrix, so none can be
+    granted or taken away only behind the scenes: under the first page whose
+    key shares its prefix ("lead.delete" under Leads), the rest in an
+    "Other Permissions" group at the end. */
+function placeCatalogue(tree: DBMenuItem[], catalogue: Permission[]) {
+  const pages = tree.flatMap((g) => (g.children && g.children.length > 0 ? g.children : [g]));
+  const shown = new Set<string>();
+  for (const page of pages) {
+    if (page.permission_key) shown.add(page.permission_key);
+    for (const a of PATH_ACTIONS[page.path || ""] || PAGE_ACTIONS[page.permission_key || ""] || []) shown.add(a.key);
+  }
+
+  const extra: ExtraActions = {};
+  const other: MatrixRow[] = [];
+  for (const name of catalogue.map((p) => p.name).sort()) {
+    if (!name || shown.has(name)) continue;
+    shown.add(name);
+    const prefix = name.split(".")[0];
+    const page = pages.find((p) => (p.permission_key || "").split(".")[0] === prefix);
+    if (page) {
+      (extra[page.id] ||= []).push({ key: name, title: actionTitle(name, page.title) });
+    } else {
+      other.push({
+        id: `other:${name}`,
+        title: actionTitle(name, ""),
+        permission_key: name,
+        order_index: other.length,
+        is_active: true,
+        children: [],
+        action: true,
+      });
+    }
+  }
+
+  /* Create, Edit, Delete in that order; anything else after, A to Z. */
+  const ORDER = ["create", "update", "write", "delete", "bulk_upload"];
+  const rank = (key: string) => {
+    const i = ORDER.indexOf(key.split(".").slice(1).join("."));
+    return i === -1 ? ORDER.length : i;
+  };
+  for (const list of Object.values(extra)) {
+    list.sort((a, b) => rank(a.key) - rank(b.key) || a.key.localeCompare(b.key));
+  }
+
+  const otherGroup: DBMenuItem | null = other.length
+    ? { id: "__other", title: "Other Permissions", order_index: 9999, is_active: true, children: other }
+    : null;
+  return { extra, otherGroup };
 }
 
 export default function RBACPage() {
@@ -219,6 +313,17 @@ export default function RBACPage() {
   const canReadRBAC = superAdmin || hasPermission("role.read");
   const canManageRoles = superAdmin;
   const canToggleKey = (key?: string | null) => Boolean(key) && superAdmin;
+
+  /* Every permission in the catalogue, placed under its page; the ones
+     that match no page form a last group. */
+  const { extra: catalogueActions, otherGroup } = useMemo(
+    () => placeCatalogue(dbMenuTree, permissions),
+    [dbMenuTree, permissions],
+  );
+  const matrixGroups = useMemo(
+    () => (otherGroup ? [...dbMenuTree, otherGroup] : dbMenuTree),
+    [dbMenuTree, otherGroup],
+  );
 
   const fetchRolePermissions = useCallback(async (roleId: string) => {
     try {
@@ -392,7 +497,7 @@ export default function RBACPage() {
   // Group Checkbox toggle handler: Select all or Deselect all submenus under a group
   const handleToggleGroup = async (group: DBMenuItem) => {
     if (!selectedRoleId) return;
-    const allChildKeys = groupPages(group)
+    const allChildKeys = groupPages(group, catalogueActions)
       .map((c) => c.permission_key)
       .filter((k): k is string => canToggleKey(k));
     
@@ -440,8 +545,8 @@ export default function RBACPage() {
   // Quick Select All / Deselect All for entire application
   const handleSelectAllAll = async (select: boolean) => {
     if (!selectedRoleId) return;
-    const allKeys = dbMenuTree
-      .flatMap((g) => groupPages(g).map((c) => c.permission_key))
+    const allKeys = matrixGroups
+      .flatMap((g) => groupPages(g, catalogueActions).map((c) => c.permission_key))
       .filter((k): k is string => canToggleKey(k));
 
     try {
@@ -511,10 +616,12 @@ export default function RBACPage() {
           <p className="text-sm font-semibold text-slate-500">Loading menu matrix...</p>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 lg:items-start gap-6">
           
-          {/* COLUMN 1: SECURITY ROLES LIST */}
-          <div className="space-y-6 lg:col-span-1">
+          {/* COLUMN 1: SECURITY ROLES LIST. On wide screens it stays in view
+              and fills the window while the matrix, Products Shown and Store
+              Access scroll beside it, instead of ending in a blank column. */}
+          <div className="space-y-6 lg:col-span-1 lg:sticky lg:top-0">
             <Card
               title={
                 <div className="flex items-center justify-between w-full">
@@ -527,7 +634,8 @@ export default function RBACPage() {
                   </span>
                 </div>
               }
-              className="h-full"
+              className="lg:flex lg:max-h-[calc(100vh-6.5rem)] lg:flex-col"
+              bodyClassName="lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
             >
               {superAdmin && (
                 <form onSubmit={handleCreateRole} className="p-4 mb-4 rounded-xl border border-dashed border-slate-200 dark:border-[#0d2336] bg-slate-50/50 dark:bg-[#071929]/20 space-y-3">
@@ -553,7 +661,7 @@ export default function RBACPage() {
                 </form>
               )}
 
-              <div className="divide-y divide-slate-100 dark:divide-[#0d2336] max-h-[500px] overflow-y-auto pr-1 space-y-1">
+              <div className="divide-y divide-slate-100 dark:divide-[#0d2336] max-h-[500px] overflow-y-auto pr-1 space-y-1 lg:max-h-none lg:min-h-0 lg:flex-1">
                 {roles.length === 0 && (
                   <p className="py-8 text-center text-xs text-slate-400">
                     {superAdmin
@@ -677,7 +785,6 @@ export default function RBACPage() {
                   )}
                 </div>
               }
-              className="h-full"
             >
               {!selectedRoleId ? (
                 <div className="py-20 text-center text-slate-400">
@@ -704,16 +811,20 @@ export default function RBACPage() {
 
                   {/* Hierarchical Tree Container */}
                   <div className="space-y-4 max-h-[550px] overflow-y-auto pr-1">
-                    {dbMenuTree.filter((group) => {
+                    {matrixGroups.filter((group) => {
                       if (!permSearchQuery) return true;
                       const query = permSearchQuery.toLowerCase();
                       return (
                         group.title.toLowerCase().includes(query) ||
-                        (group.children || []).some((child) => child.title.toLowerCase().includes(query))
+                        groupPages(group, catalogueActions).some(
+                          (row) =>
+                            row.title.toLowerCase().includes(query) ||
+                            (row.permission_key || "").toLowerCase().includes(query),
+                        )
                       );
                     }).map((group) => {
                       const isExpanded = expandedGroups[group.id] ?? true;
-                      const children = groupPages(group);
+                      const children = groupPages(group, catalogueActions);
 
                       // Check submenus assigned for this group
                       const childPermKeys = children
@@ -768,7 +879,7 @@ export default function RBACPage() {
                               <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 bg-white dark:bg-[#0d2336] px-2.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-800">
                                 {children.length > 1
                                   ? `${assignedChildCount} / ${childPermKeys.length} ${
-                                      group.children && group.children.length > 0
+                                      group.children && group.children.length > 0 && !children.some((c) => c.action)
                                         ? "Submenus"
                                         : "Permissions"
                                     } Enabled`
@@ -785,7 +896,9 @@ export default function RBACPage() {
                               {children
                                 .filter((child) =>
                                   !permSearchQuery ||
-                                  child.title.toLowerCase().includes(permSearchQuery.toLowerCase())
+                                  group.title.toLowerCase().includes(permSearchQuery.toLowerCase()) ||
+                                  child.title.toLowerCase().includes(permSearchQuery.toLowerCase()) ||
+                                  (child.permission_key || "").toLowerCase().includes(permSearchQuery.toLowerCase())
                                 )
                                 .map((child) => {
                                   const isChildAssigned = child.permission_key
@@ -803,6 +916,11 @@ export default function RBACPage() {
                                       }}
                                       className={`flex items-center justify-between p-2.5 rounded-xl border border-slate-100 dark:border-[#0d2336] hover:bg-slate-50/50 dark:hover:bg-[#071929]/30 transition-all select-none ${
                                         canToggleChild ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                                      } ${
+                                        /* An action belongs to the page above it: set in under it. */
+                                        child.action && group.id !== "__other"
+                                          ? "ml-6 border-l-2 border-l-slate-200 dark:border-l-[#17304a]"
+                                          : ""
                                       }`}
                                     >
                                       <div className="flex items-center gap-3">
@@ -816,7 +934,7 @@ export default function RBACPage() {
                                             {child.title}
                                           </p>
                                           <p className="text-[10px] font-mono text-slate-400 mt-0.5">
-                                            Route: {child.path || "N/A"} | Key: {child.permission_key || "None"}
+                                            {child.path ? `Route: ${child.path} | ` : ""}Key: {child.permission_key || "None"}
                                           </p>
 
                                         </div>
@@ -829,7 +947,13 @@ export default function RBACPage() {
                                             : "bg-slate-100 dark:bg-[#071929] text-slate-400"
                                         }`}
                                       >
-                                        {isChildAssigned ? "Access Granted" : "Hidden"}
+                                        {child.action
+                                          ? isChildAssigned
+                                            ? "Allowed"
+                                            : "Not Allowed"
+                                          : isChildAssigned
+                                            ? "Access Granted"
+                                            : "Hidden"}
                                       </span>
                                     </div>
                                   );
@@ -855,6 +979,9 @@ export default function RBACPage() {
 
         </div>
       )}
+
+      {/* Who has which role and companies - the super admin's alone. */}
+      {superAdmin && !loading && <PeopleAccess roles={roles} />}
 
       {/* Edit Role Modal */}
       {roleToEdit && (

@@ -16,7 +16,11 @@ import {
   getAccountsDeskApi,
   money,
 } from "@/features/fulfilment/api/fulfilment.api";
-import DeskBoard from "@/features/fulfilment/components/DeskBoard";
+import { useCallback } from "react";
+
+import DeskBoard, { DeskDetailContext } from "@/features/fulfilment/components/DeskBoard";
+import TaxInvoicePanel from "@/features/fulfilment/components/TaxInvoicePanel";
+import { TaxInvoice } from "@/features/fulfilment/api/taxInvoice.api";
 import { FiCreditCard, FiFileText, FiPackage } from "react-icons/fi";
 
 import { Line, Panel } from "@/features/fulfilment/components/DeskPanels";
@@ -38,8 +42,11 @@ export default function AccountsDeskPage() {
         title="Accounts Desk"
         description="Confirm the money before an order moves, and close it when the balance is settled."
         load={getAccountsDeskApi}
-        approveLabel="Verify Payment"
-        askReceivedDate
+        approveLabel={(order) =>
+          order.status === SALES_ORDER_STATUS.READY ? "Send To Logistics" : "Verify Payment"
+        }
+        // The tax invoice step records no payment, so asks no date.
+        askReceivedDate={(order) => order.status !== SALES_ORDER_STATUS.READY}
         // ₹0 advance received came in on no day; the balance always has one.
         // Paise only (₹0.1 to ₹0.9, left over from rounding) count as ₹0
         // received too; ₹1 or more needs the date.
@@ -47,9 +54,48 @@ export default function AccountsDeskPage() {
           order.status !== SALES_ORDER_STATUS.INSTALLED && order.advance_received < 1
         }
         emptyNote="Every processed order has had its payment confirmed. New ones arrive here once the business coordinator processes them."
-        detail={(order) => <PaymentDetail order={order} />}
+        detail={(order, context) =>
+          order.status === SALES_ORDER_STATUS.READY ? (
+            <InvoiceDetail key={order.id} order={order} context={context} />
+          ) : (
+            <PaymentDetail order={order} />
+          )
+        }
       />
     </DeskWithHistory>
+  );
+}
+
+/* Ready orders: accounts raise the tax invoice (and e-way bill), then send
+   the order to logistics. The button stays locked until both are done. */
+function InvoiceDetail({ order, context }: { order: DeskOrder; context: DeskDetailContext }) {
+  const { setAction } = context;
+  const onChange = useCallback(
+    (invoice: TaxInvoice | null) =>
+      setAction({
+        label: "Send To Logistics",
+        blocked: !invoice
+          ? "Generate the tax invoice first."
+          : invoice.needs_eway_bill && !invoice.eway_bill_no
+            ? "Generate or enter the e-way bill first."
+            : null,
+      }),
+    [setAction],
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap gap-2">
+        <DownloadButton
+          label="Download Sales Order"
+          download={() => downloadSalesOrderPdfApi(order.id, order.order_number)}
+        />
+      </div>
+      <TaxInvoicePanel orderId={order.id} editable onChange={onChange} />
+      <Panel title="Products & Order Items" icon={<FiPackage size={14} />}>
+        <OrderedLines order={order} />
+      </Panel>
+    </div>
   );
 }
 

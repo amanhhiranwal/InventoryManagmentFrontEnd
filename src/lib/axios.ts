@@ -1,6 +1,8 @@
 import axios from "axios";
 import Cookies from "js-cookie";
 import { useUIStore } from "./store/ui.store";
+import { COMPANY_HEADER, readActiveCompany, writeActiveCompany } from "./activeCompany";
+import { useAuthStore } from "@/features/auth/store/auth.store";
 
 declare module "axios" {
   export interface AxiosRequestConfig {
@@ -18,6 +20,11 @@ api.interceptors.request.use(
     const token = Cookies.get("token");
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    // The company picked at the top right; none sends nothing (all companies).
+    const picked = readActiveCompany(useAuthStore.getState().user?.id);
+    if (picked) {
+      config.headers[COMPANY_HEADER] = picked.id;
     }
     return config;
   },
@@ -37,6 +44,19 @@ api.interceptors.response.use(
       error.response?.status === 403 &&
       typeof error.response?.data?.detail === "string" &&
       error.response.data.detail.includes("Choose your own password");
+
+    /* The company picked at the top was taken off the person's profile:
+       drop the pick and start again on all their companies. */
+    const companyGone =
+      error.response?.status === 403 &&
+      typeof error.response?.data?.detail === "string" &&
+      error.response.data.detail.includes("company picked at the top");
+
+    if (companyGone) {
+      writeActiveCompany(null);
+      if (typeof window !== "undefined") window.location.reload();
+      return Promise.reject(error);
+    }
 
     if (error.response?.status === 401 && !isLoginRequest) {
       Cookies.remove("token");

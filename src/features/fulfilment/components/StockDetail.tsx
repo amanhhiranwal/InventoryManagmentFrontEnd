@@ -34,7 +34,9 @@ export default function StockDetail({
   const lines = order.stock || [];
   const moved = order.stock_movements || [];
 
-  const invoice = order.proforma_invoice;
+  // Logistics work from the tax invoice once accounts raise it; the PI is
+  // left to production then.
+  const invoice = desk === "logistics" && order.tax_invoice ? null : order.proforma_invoice;
 
   return (
     <div className="space-y-6">
