@@ -131,17 +131,6 @@ export interface DeskOrder {
     balance_due: number;
   } | null;
 
-  /** Raised by accounts once the order is ready; logistics work from it. */
-  tax_invoice?: {
-    id: number;
-    invoice_number: string;
-    invoice_date?: string | null;
-    grand_total: number;
-    needs_eway_bill: boolean;
-    eway_bill_no?: string | null;
-    vehicle_number?: string | null;
-  } | null;
-
   /** Production and logistics desks only. */
   stock?: StockLine[];
   stock_short?: boolean;

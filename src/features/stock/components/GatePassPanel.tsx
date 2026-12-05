@@ -210,7 +210,6 @@ export default function GatePassPanel({
   dispatchOrderId,
   canMake = false,
   vehicle,
-  fromTaxInvoice = false,
 }: {
   salesOrderId?: number;
   dispatchOrderId?: number;
@@ -218,9 +217,6 @@ export default function GatePassPanel({
   canMake?: boolean;
   /** At Dispatched: the vehicle and driver typed above, printed on the pass. */
   vehicle?: { vehicle_number: string; driver_name: string };
-  /** The order has a tax invoice: the pass takes its invoice number, e-way
-      bill, vehicle and transporter from it, so nothing is typed here. */
-  fromTaxInvoice?: boolean;
 }) {
   const { addToast } = useUIStore();
   const [passes, setPasses] = useState<GatePass[] | null>(null);
@@ -316,12 +312,7 @@ export default function GatePassPanel({
 
   return (
     <div className="space-y-2">
-      {fromTaxInvoice && canMake && (
-        <p className="text-[11px] text-[#777777] dark:text-slate-400">
-          The invoice number, e-way bill, vehicle, transport mode and transporter ID come from the tax invoice.
-        </p>
-      )}
-      {canMake && !fromTaxInvoice && (passes.length === 0 || editable) && (
+      {canMake && (passes.length === 0 || editable) && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {(
             [
@@ -384,7 +375,7 @@ export default function GatePassPanel({
           </div>
         ))
       )}
-      {editable && !fromTaxInvoice && (
+      {editable && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-[12px] text-[#777777] dark:text-slate-400">
             {missingVehicle

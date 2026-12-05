@@ -135,12 +135,6 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
   "coordination_desk.read": [
     { key: "order.pending_approval.read", title: "View Pending Approvals (read only)" },
   ],
-  /* Accounts raise the tax invoice with the PI's ship-to; changing it is its
-     own tick (app/core/fulfilment.py EDIT_SHIP_TO), checked on the server. */
-  "payment_desk.read": [
-    { key: "tax_invoice.create", title: "Raise Tax Invoices & E-way Bills" },
-    { key: "tax_invoice.edit_ship_to", title: "Change the Ship-to on Tax Invoices" },
-  ],
 };
 
 /** Actions keyed by the page's path, for pages whose ticks don't follow
@@ -251,6 +245,9 @@ const NOT_ENFORCED = new Set([
   "location.delete",
   "procurement.approve",
   "procurement_desk.read",
+  // Left from the tax invoice, since taken out of the app.
+  "tax_invoice.create",
+  "tax_invoice.edit_ship_to",
 ]);
 
 /** Places every permission in the catalogue on the matrix, so none can be

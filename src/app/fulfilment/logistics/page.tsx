@@ -3,8 +3,7 @@
 /**
  * The logistics desk, under SCM.
  *
- * Orders accounts have invoiced (production made them ready, accounts
- * raised the tax invoice and e-way bill). Logistics upload the invoice copy,
+ * Orders production have made ready. Logistics upload the invoice copy,
  * the insurance copy and the docket slip - all three, before the order can
  * be dispatched - then mark it dispatched, out for delivery, and
  * delivered. Live courier tracking will come from Safexpress later; until
@@ -36,13 +35,10 @@ import DeskBoard, {
 import { Panel } from "@/features/fulfilment/components/DeskPanels";
 import { DeskWithHistory } from "@/features/fulfilment/components/DeskHistory";
 import StockDetail from "@/features/fulfilment/components/StockDetail";
-import TaxInvoicePanel from "@/features/fulfilment/components/TaxInvoicePanel";
-import GatePassPanel from "@/features/stock/components/GatePassPanel";
-import OrderDispatches from "@/features/stock/components/OrderDispatches";
 import { SALES_ORDER_STATUS } from "@/features/salesOrders/api/salesOrders.api";
 
 const BUTTON: Record<string, string> = {
-  [SALES_ORDER_STATUS.INVOICED]: "Mark As Dispatched",
+  [SALES_ORDER_STATUS.READY]: "Mark As Dispatched",
   [SALES_ORDER_STATUS.DISPATCHED]: "Mark Out For Delivery",
   [SALES_ORDER_STATUS.OUT_FOR_DELIVERY]: "Mark As Delivered",
 };
@@ -55,7 +51,7 @@ export default function LogisticsDeskPage() {
         description="Upload the dispatch documents, send ready orders out, and mark them out for delivery and delivered."
         load={getLogisticsDeskApi}
         approveLabel={(order) => BUTTON[order.status] || "Confirm & Move On"}
-        emptyNote="Nothing is ready to go out. Orders arrive here once accounts have raised their tax invoice."
+        emptyNote="Nothing is ready to go out. Orders arrive here once production have marked them ready to dispatch."
         detail={(order, context) => (
           <LogisticsDetail key={order.id} order={order} context={context} />
         )}
@@ -76,21 +72,14 @@ function LogisticsDetail({
     .filter((doc) => !doc.uploaded)
     .map((doc) => doc.label)
     .join(", ");
-  const ready = order.status === SALES_ORDER_STATUS.INVOICED;
+  const ready = order.status === SALES_ORDER_STATUS.READY;
   const goingOut = order.status === SALES_ORDER_STATUS.DISPATCHED;
-  /* The gate pass is made when the order goes out for delivery. */
-  const afterOut =
-    order.status === SALES_ORDER_STATUS.OUT_FOR_DELIVERY || order.status === SALES_ORDER_STATUS.DELIVERED;
 
-  /* An order invoiced by accounts carries its vehicle on the tax invoice,
-     so nothing is typed here. One sent out before tax invoices existed
-     still asks for the vehicle and driver. */
-  const invoiced = Boolean(order.tax_invoice);
+  /* Out for delivery needs the vehicle and the driver taking it; the
+     server refuses the move without both. */
   const [vehicle, setVehicle] = useState(order.delivery_vehicle_number || "");
   const [driver, setDriver] = useState(order.delivery_driver_name || "");
-  const needs = invoiced
-    ? ""
-    : [!vehicle.trim() && "vehicle number", !driver.trim() && "driver name"].filter(Boolean).join(" and ");
+  const needs = [!vehicle.trim() && "vehicle number", !driver.trim() && "driver name"].filter(Boolean).join(" and ");
 
   const { setAction } = context;
 
@@ -102,20 +91,16 @@ function LogisticsDetail({
         : goingOut && needs
           ? `Enter the ${needs} first.`
           : null,
-      extra: goingOut && !invoiced ? { vehicle_number: vehicle.trim(), driver_name: driver.trim() } : undefined,
+      extra: goingOut ? { vehicle_number: vehicle.trim(), driver_name: driver.trim() } : undefined,
     });
-  }, [order.status, missing, ready, goingOut, needs, invoiced, vehicle, driver, setAction]);
+  }, [order.status, missing, ready, goingOut, needs, vehicle, driver, setAction]);
 
   return (
     <div className="space-y-6">
-      {/* Logistics work from the tax invoice now, not the PI. */}
-      <TaxInvoicePanel orderId={order.id} editable={false} />
-
-      {goingOut && !invoiced && (
+      {goingOut && (
         <Panel title="Vehicle & Driver" icon={<FiTruck size={14} />}>
           <p className="text-[11px] text-[#777777] dark:text-slate-400">
-            Both are needed to generate the gate pass and to mark the order out for delivery. They are kept on the sales
-            order and printed on the gate pass.
+            Both are needed to mark the order out for delivery. They are kept on the sales order.
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
@@ -153,29 +138,10 @@ function LogisticsDetail({
       {order.status === SALES_ORDER_STATUS.OUT_FOR_DELIVERY && order.delivery_vehicle_number && (
         <Panel title="Vehicle & Driver" icon={<FiTruck size={14} />}>
           <p className="text-[12px] text-[#474747] dark:text-slate-200">
-            {[order.delivery_vehicle_number, order.delivery_driver_name].filter(Boolean).join(" · ")}
+            {order.delivery_vehicle_number} · {order.delivery_driver_name}
           </p>
         </Panel>
       )}
-
-      {(goingOut || afterOut) && (
-        <Panel title="Gate Pass" icon={<FiFileText size={14} />}>
-          <GatePassPanel
-            salesOrderId={order.id}
-            canMake
-            fromTaxInvoice={invoiced}
-            vehicle={goingOut && !invoiced ? { vehicle_number: vehicle.trim(), driver_name: driver.trim() } : undefined}
-          />
-        </Panel>
-      )}
-
-      <OrderDispatches orderId={order.id}>
-        {(body) => (
-          <Panel title="Dispatch Orders" icon={<FiTruck size={14} />}>
-            {body}
-          </Panel>
-        )}
-      </OrderDispatches>
 
       <Panel title="Dispatch Documents" icon={<FiFileText size={14} />}>
         <p className="text-[11px] text-[#777777] dark:text-slate-400">

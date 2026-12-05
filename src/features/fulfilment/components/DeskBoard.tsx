@@ -102,15 +102,12 @@ export default function DeskBoard({
   approveLabel?: string | ((order: DeskOrder) => string);
   rejectLabel?: string;
   emptyNote: string;
-  /** Accounts: the day the money arrived, needed to approve - for every
-      order, or only those this says (not the tax invoice step). */
-  askReceivedDate?: boolean | ((order: DeskOrder) => boolean);
+  /** Accounts: the day the money arrived, needed to approve. */
+  askReceivedDate?: boolean;
   /** Orders whose received date may be left empty (the server agrees). */
   receivedDateOptional?: (order: DeskOrder) => boolean;
 }) {
   const { addToast } = useUIStore();
-  const asksDate = (order: DeskOrder) =>
-    typeof askReceivedDate === "function" ? askReceivedDate(order) : askReceivedDate;
 
   const [queue, setQueue] = useState<DeskQueue | null>(null);
   const [loading, setLoading] = useState(true);
@@ -178,7 +175,7 @@ export default function DeskBoard({
       return;
     }
 
-    if (approve && asksDate(order) && !receivedDate && !receivedDateOptional?.(order)) {
+    if (approve && askReceivedDate && !receivedDate && !receivedDateOptional?.(order)) {
       addToast("Enter the date the payment was received.", "error");
       return;
     }
@@ -193,7 +190,7 @@ export default function DeskBoard({
         approve
           ? {
               ...action.extra,
-              ...(asksDate(order) && receivedDate ? { received_date: receivedDate } : {}),
+              ...(askReceivedDate && receivedDate ? { received_date: receivedDate } : {}),
             }
           : undefined,
       );
@@ -264,8 +261,7 @@ export default function DeskBoard({
         {description}
       </p>
 
-      {/* One row on wide screens, however many the desk has (up to seven). */}
-      <StatGrid cols={(queue?.kpis || []).length >= 7 ? 7 : 6}>
+      <StatGrid cols={6}>
         {(queue?.kpis || []).map((kpi) => (
           <StatCard
             key={kpi.key}
@@ -462,7 +458,7 @@ export default function DeskBoard({
           rejectLabel={rejectLabel}
           remarks={remarks}
           onRemarks={setRemarks}
-          receivedDate={asksDate(selected) ? receivedDate : null}
+          receivedDate={askReceivedDate ? receivedDate : null}
           receivedDateRequired={!receivedDateOptional?.(selected)}
           onReceivedDate={setReceivedDate}
           deciding={deciding}
