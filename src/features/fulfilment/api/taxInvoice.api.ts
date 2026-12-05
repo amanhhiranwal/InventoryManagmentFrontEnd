@@ -43,6 +43,8 @@ export interface TaxInvoiceDraft extends TaxInvoiceFields {
   items: TaxInvoiceItem[];
   grand_total: number;
   needs_eway_bill: boolean;
+  /** The PI's terms & conditions. */
+  terms?: string[];
 }
 
 export interface TaxInvoice extends TaxInvoiceFields {
@@ -55,6 +57,8 @@ export interface TaxInvoice extends TaxInvoiceFields {
   ship_to: InvoiceAddress;
   party?: string | null;
   items: TaxInvoiceItem[];
+  /** The PI's terms & conditions, printed on the invoice too. */
+  terms?: string[];
   needs_eway_bill: boolean;
   eway_status: "NONE" | "GENERATED" | "MANUAL" | "FAILED";
   eway_bill_no?: string | null;
@@ -69,6 +73,8 @@ export interface TaxInvoiceForm {
   invoice: TaxInvoice | null;
   draft?: TaxInvoiceDraft;
   can_edit_ship_to: boolean;
+  /** The Roles & Access tick for raising tax invoices and e-way bills. */
+  can_raise?: boolean;
   eway_threshold?: number;
   /** Null when the system cannot tell; accounts choose from `companies`. */
   company_id?: string | null;

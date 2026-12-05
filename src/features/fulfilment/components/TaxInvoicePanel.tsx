@@ -26,7 +26,6 @@ import {
   InvoiceAddress,
   TaxInvoice,
   TaxInvoiceDraft,
-  TaxInvoiceFields,
   TaxInvoiceForm,
   downloadEwayBillPdfApi,
   downloadTaxInvoicePdfApi,
@@ -88,7 +87,12 @@ function PdfPreview({ title, path, onClose }: { title: string; path: string | nu
       {failed ? (
         <p role="alert" className="text-[12px] text-rose-600">{failed}</p>
       ) : url ? (
-        <iframe title={title} src={url} className="h-[75vh] w-full rounded-lg border border-slate-200 dark:border-[#17304a]" />
+        /* Fit to width, no page-thumbnail rail: the invoice reads top to bottom. */
+        <iframe
+          title={title}
+          src={`${url}#view=FitH&navpanes=0&pagemode=none`}
+          className="h-[78vh] w-full rounded-lg border border-slate-200 bg-slate-100 dark:border-[#17304a]"
+        />
       ) : (
         <p className="flex items-center gap-2 text-[12px] text-slate-500">
           <CgSpinner className="animate-spin" /> Drawing the PDF...
@@ -179,34 +183,8 @@ export default function TaxInvoicePanel({
 /* ------------------------------------------------------------------ */
 /* Raising it                                                          */
 /* ------------------------------------------------------------------ */
-type Field = {
-  key: keyof TaxInvoiceFields;
-  label: string;
-  required?: boolean;
-  placeholder?: string;
-  type?: string;
-  /** Spans both columns. */
-  wide?: boolean;
-};
-
-/* The payment terms come from the PI as written and sit on their own. */
-const PAYMENT: Field = { key: "mode_of_payment", label: "Mode/Terms of Payment", required: true };
-
-const DETAILS: Field[] = [
-  { key: "reference", label: "Reference No. & Date", required: true },
-  { key: "other_references", label: "Other References" },
-  { key: "buyer_order_no", label: "Buyer's Order No." },
-  { key: "buyer_order_date", label: "Buyer's Order Date", type: "date" },
-];
-
-const DISPATCH: Field[] = [
-  { key: "dispatched_through", label: "Dispatched through", required: true, placeholder: "e.g. By Road" },
-  { key: "destination", label: "Destination", required: true, placeholder: "City it is going to" },
-  { key: "vehicle_number", label: "Motor Vehicle No.", required: true, placeholder: "e.g. UP14JT1003" },
-  { key: "terms_of_delivery", label: "Terms of Delivery", placeholder: "e.g. Door delivery", wide: true },
-];
-
-const FIELDS: Field[] = [PAYMENT, ...DETAILS, ...DISPATCH];
+/* What Accounts enter; everything else is the PI's (shown, not typed). */
+type Entry = { buyer_order_no: string; buyer_order_date: string; vehicle_number: string };
 
 function InvoiceForm({
   form,
@@ -220,15 +198,9 @@ function InvoiceForm({
   onSaved: (invoice: TaxInvoice) => void;
 }) {
   const { addToast } = useUIStore();
-  const [values, setValues] = useState<TaxInvoiceFields>({
-    mode_of_payment: draft.mode_of_payment || "",
-    reference: draft.reference || "",
+  const [values, setValues] = useState<Entry>({
     buyer_order_no: draft.buyer_order_no || "",
     buyer_order_date: draft.buyer_order_date || "",
-    other_references: draft.other_references || "",
-    dispatched_through: draft.dispatched_through || "",
-    destination: draft.destination || "",
-    terms_of_delivery: draft.terms_of_delivery || "",
     vehicle_number: draft.vehicle_number || "",
   });
   const [ship, setShip] = useState<InvoiceAddress>(draft.ship_to || {});
@@ -238,16 +210,20 @@ function InvoiceForm({
   const [company, setCompany] = useState(form.company_id || "");
   const [saving, setSaving] = useState(false);
 
-  const missing = FIELDS.filter((f) => f.required && !String(values[f.key] || "").trim()).map((f) => f.label);
-  if (!form.company_id && !company) missing.unshift("Selling company");
+  const missing = [
+    ...(!form.company_id && !company ? ["Selling company"] : []),
+    ...(!values.vehicle_number.trim() ? ["Motor Vehicle No."] : []),
+  ];
 
   const generate = async () => {
     if (missing.length) return addToast(`Fill in ${missing.join(", ")}.`, "error");
     setSaving(true);
     try {
+      // Only what Accounts entered; the server takes the rest from the PI.
       const answer = await generateTaxInvoiceApi(orderId, {
-        ...values,
+        buyer_order_no: values.buyer_order_no,
         buyer_order_date: values.buyer_order_date || null,
+        vehicle_number: values.vehicle_number,
         ...(form.can_edit_ship_to && editingShip ? { ship_to: ship } : {}),
         ...(form.company_id ? {} : { company_id: company }),
       });
@@ -260,84 +236,97 @@ function InvoiceForm({
     }
   };
 
-  const set = (key: keyof TaxInvoiceFields, value: string) =>
-    setValues((v) => ({ ...v, [key]: key === "vehicle_number" ? value.toUpperCase() : value }));
+  const set = (key: keyof Entry, value: string) =>
+    setValues((v) => ({ ...v, [key]: key === "vehicle_number" ? value.toUpperCase().replace(/\s+/g, "") : value }));
 
-  const input = (f: Field) => (
-    <label key={f.key} className={`block ${f.wide ? "sm:col-span-2" : ""}`}>
-      <span className={LABEL}>
-        {f.label} {f.required && <span className="text-rose-500">*</span>}
-      </span>
-      <input
-        type={f.type || "text"}
-        className={`${FIELD} ${f.key === "vehicle_number" ? "uppercase" : ""}`}
-        value={String(values[f.key] || "")}
-        placeholder={f.placeholder}
-        required={f.required}
-        onChange={(e) => set(f.key, e.target.value)}
-      />
-    </label>
-  );
+  /* The voucher as the PI gives it, in the order it prints. */
+  const fromPi: [string, string][] = [
+    ["Mode/Terms of Payment", draft.mode_of_payment],
+    ["Reference No. & Date", draft.reference],
+    ["Other References", draft.other_references],
+    ["Dispatched through", draft.dispatched_through],
+    ["Destination", draft.destination],
+  ];
 
   return (
     <div className="space-y-5">
       <p className="text-[12px] leading-relaxed text-[#666666] dark:text-slate-400">
-        Filled from <span className="font-semibold text-slate-800 dark:text-slate-100">{draft.pi_number || "the proforma invoice"}</span>.
-        Complete the starred fields and generate it; the goods, rates and taxes are the PI&apos;s, with the serials
-        production issued.
+        Everything comes from <span className="font-semibold text-slate-800 dark:text-slate-100">{draft.pi_number || "the proforma invoice"}</span>:
+        the seller, payment terms, addresses, goods, rates, taxes and terms. Add the buyer&apos;s order and the vehicle,
+        then generate it.
       </p>
 
-      {/* Invoice details */}
-      <section className="space-y-3">
-        <h4 className={SECTION}>Invoice details</h4>
-
-        {!form.company_id && (
-          <label className="block">
-            <span className={LABEL}>Selling company <span className="text-rose-500">*</span></span>
-            <select className={FIELD} value={company} required onChange={(e) => setCompany(e.target.value)}>
-              <option value="">Choose which of our companies is selling</option>
-              {(form.companies || []).map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">
-              Its name, GSTIN and invoice number series go on the invoice. Asked because this order does not record
-              which of our companies is selling it.
-            </span>
-          </label>
-        )}
-
+      {!form.company_id && (
         <label className="block">
-          <span className={`${LABEL} flex items-center justify-between gap-2`}>
-            <span>
-              {PAYMENT.label} <span className="text-rose-500">*</span>
-            </span>
-            {draft.pi_number && (
-              <span className="font-normal text-slate-400">As on {draft.pi_number}</span>
-            )}
+          <span className={LABEL}>Selling company <span className="text-rose-500">*</span></span>
+          <select className={FIELD} value={company} required onChange={(e) => setCompany(e.target.value)}>
+            <option value="">Choose which of our companies is selling</option>
+            {(form.companies || []).map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-[11px] text-[#777777] dark:text-slate-400">
+            No company carries the GSTIN printed on the PI, so choose the one whose invoice number series this takes.
           </span>
-          <input
-            type="text"
-            maxLength={500}
-            required
-            className={FIELD}
-            value={values.mode_of_payment}
-            title={values.mode_of_payment}
-            onChange={(e) => set("mode_of_payment", e.target.value)}
-          />
         </label>
+      )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{DETAILS.map(input)}</div>
+      {/* From the PI: shown, not typed */}
+      <section className="rounded-xl border border-slate-200 dark:border-[#17304a]">
+        <h4 className={`${SECTION} border-b border-slate-100 px-3 py-2 dark:border-[#17304a]`}>
+          From {draft.pi_number || "the PI"}
+        </h4>
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 p-3 sm:grid-cols-2">
+          {fromPi.map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-[11px] text-[#777777] dark:text-slate-400">{label}</dt>
+              <dd className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{value || "—"}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      {/* Dispatch */}
-      <section className="space-y-3 border-t border-slate-100 pt-4 dark:border-[#17304a]">
-        <h4 className={SECTION}>Dispatch</h4>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{DISPATCH.map(input)}</div>
+      {/* What Accounts add */}
+      <section className="space-y-3">
+        <h4 className={SECTION}>Add for this invoice</h4>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className={LABEL}>Buyer&apos;s Order No.</span>
+            <input
+              className={FIELD}
+              maxLength={100}
+              value={values.buyer_order_no}
+              placeholder="The customer's PO number"
+              onChange={(e) => set("buyer_order_no", e.target.value)}
+            />
+          </label>
+          <label className="block">
+            <span className={LABEL}>Buyer&apos;s Order Date</span>
+            <input
+              type="date"
+              className={FIELD}
+              value={values.buyer_order_date}
+              onChange={(e) => set("buyer_order_date", e.target.value)}
+            />
+          </label>
+          <label className="block">
+            <span className={LABEL}>
+              Motor Vehicle No. <span className="text-rose-500">*</span>
+            </span>
+            <input
+              className={`${FIELD} uppercase`}
+              maxLength={30}
+              required
+              value={values.vehicle_number}
+              placeholder="e.g. UP14JT1003"
+              onChange={(e) => set("vehicle_number", e.target.value)}
+            />
+          </label>
+        </div>
       </section>
 
       {/* Parties */}
-      <section className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-[#17304a]">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="rounded-xl border border-slate-200 p-3 dark:border-[#17304a]">
           <p className={LABEL}>Buyer (Bill to)</p>
           <p className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{draft.party || "—"}</p>
@@ -386,6 +375,7 @@ function InvoiceForm({
       </section>
 
       <Goods items={draft.items} />
+      <Terms terms={draft.terms} />
 
       {/* Total and the one action */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#17304a] dark:bg-[#071929]">
@@ -398,17 +388,38 @@ function InvoiceForm({
             </p>
           )}
         </div>
-        <button
-          type="button"
-          disabled={saving}
-          onClick={generate}
-          title={missing.length ? `Fill in ${missing.join(", ")}.` : undefined}
-          className={`${BUTTON} h-10 justify-center bg-[#243454] hover:bg-[#18243a] sm:w-auto`}
-        >
-          {saving ? <CgSpinner className="animate-spin" size={13} /> : <FiFileText size={13} />}
-          {saving ? "Generating..." : "Generate Tax Invoice"}
-        </button>
+        {form.can_raise === false ? (
+          <p className="text-[12px] text-amber-700 dark:text-amber-400">
+            Raising tax invoices is not ticked for your role in Roles &amp; Access.
+          </p>
+        ) : (
+          <button
+            type="button"
+            disabled={saving}
+            onClick={generate}
+            title={missing.length ? `Fill in ${missing.join(", ")}.` : undefined}
+            className={`${BUTTON} h-10 justify-center bg-[#243454] hover:bg-[#18243a] sm:w-auto`}
+          >
+            {saving ? <CgSpinner className="animate-spin" size={13} /> : <FiFileText size={13} />}
+            {saving ? "Generating..." : "Generate Tax Invoice"}
+          </button>
+        )}
       </div>
+    </div>
+  );
+}
+
+/* The PI's terms & conditions, carried onto the tax invoice. */
+function Terms({ terms }: { terms?: string[] }) {
+  if (!terms || terms.length === 0) return null;
+  return (
+    <div>
+      <p className={LABEL}>Terms &amp; Conditions</p>
+      <ol className="list-decimal space-y-1 rounded-xl border border-slate-200 py-2.5 pl-8 pr-3 text-[12px] leading-relaxed text-slate-700 dark:border-[#17304a] dark:text-slate-200">
+        {terms.map((term, i) => (
+          <li key={i}>{term}</li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -479,6 +490,7 @@ function InvoiceView({
         </div>
       </div>
       <Goods items={invoice.items} />
+      <Terms terms={invoice.terms} />
       <EwayBill invoice={invoice} editable={editable} onPreview={onPreview} onSaved={onSaved} />
     </div>
   );
