@@ -225,6 +225,8 @@ export const createProductTypeApi = async (payload: {
   code: string;
   category: string;
   description?: string;
+  /** The companies the type is for (New Lead shows it for them). */
+  company_ids?: string[];
 }): Promise<ProductTypeModel> => {
   const { data } = await api.post("/api/v1/product-types/", payload);
   return data.data || data;
@@ -306,6 +308,7 @@ export const updateProductTypeApi = async (id: string, payload: {
   code: string;
   category: string;
   description?: string;
+  company_ids?: string[];
 }): Promise<ProductTypeModel> => {
   const { data } = await api.put(`/api/v1/product-types/${id}`, payload);
   return data.data || data;

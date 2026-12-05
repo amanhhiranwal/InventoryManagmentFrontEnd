@@ -12,6 +12,8 @@ import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import Modal from "@/components/ui/Modal";
 import Switch from "@/components/ui/Switch";
+import SearchableMultiSelect from "@/components/ui/SearchableMultiSelect";
+import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
 import {
@@ -47,7 +49,12 @@ interface ProductType {
   code: string;
   category: string;
   description?: string;
+  /** The companies the type is for; New Lead shows it for them. */
+  company_ids?: string[];
+  company_names?: string[];
 }
+
+const sameIds = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
 
 export default function ProductTypesPage() {
   const { addToast } = useUIStore();
@@ -67,6 +74,9 @@ export default function ProductTypesPage() {
   const [code, setCode] = useState("");
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
+  const [companyIds, setCompanyIds] = useState<string[]>([]);
+  /* Every company, for the super admin to give a type to. */
+  const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
 
   // Edit product type modal state
   const [showEditTypeModal, setShowEditTypeModal] = useState(false);
@@ -75,6 +85,7 @@ export default function ProductTypesPage() {
   const [editTypeCode, setEditTypeCode] = useState("");
   const [editTypeCategory, setEditTypeCategory] = useState("");
   const [editTypeDescription, setEditTypeDescription] = useState("");
+  const [editCompanyIds, setEditCompanyIds] = useState<string[]>([]);
   const [updatingType, setUpdatingType] = useState(false);
 
   // Delete modal state
@@ -122,6 +133,14 @@ export default function ProductTypesPage() {
     fetchProductTypes();
   }, [fetchProductTypes]);
 
+  useEffect(() => {
+    if (!superAdmin) return;
+    api
+      .get("/api/v1/profile/companies")
+      .then((res) => setCompanies(res.data?.data || []))
+      .catch(() => addToast("Could not load the companies.", "error"));
+  }, [superAdmin, addToast]);
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !code.trim() || !category.trim()) {
@@ -135,12 +154,14 @@ export default function ProductTypesPage() {
         name: name.trim(),
         code: code.toUpperCase().trim(),
         category,
-        description: description.trim() || undefined
+        description: description.trim() || undefined,
+        company_ids: companyIds,
       });
       addToast("Product Type created successfully!", "success");
       setName("");
       setCode("");
       setDescription("");
+      setCompanyIds([]);
       setShowAddModal(false);
       fetchProductTypes();
     } catch (err: any) {
@@ -157,6 +178,7 @@ export default function ProductTypesPage() {
     setEditTypeCode(pt.code);
     setEditTypeCategory(pt.category);
     setEditTypeDescription(pt.description || "");
+    setEditCompanyIds(pt.company_ids || []);
     setShowEditTypeModal(true);
   };
 
@@ -174,7 +196,8 @@ export default function ProductTypesPage() {
         name: editTypeName.trim(),
         code: editTypeCode.toUpperCase().trim(),
         category: editTypeCategory.trim(),
-        description: editTypeDescription.trim() || undefined
+        description: editTypeDescription.trim() || undefined,
+        company_ids: editCompanyIds,
       });
       addToast("Product Type updated successfully!", "success");
       setShowEditTypeModal(false);
@@ -272,7 +295,8 @@ export default function ProductTypesPage() {
     (t) =>
       (t.name || "").toLowerCase().includes(search.toLowerCase()) ||
       (t.code || "").toLowerCase().includes(search.toLowerCase()) ||
-      (t.category || "").toLowerCase().includes(search.toLowerCase())
+      (t.category || "").toLowerCase().includes(search.toLowerCase()) ||
+      (t.company_names || []).some((c) => c.toLowerCase().includes(search.toLowerCase()))
   );
 
   return (
@@ -300,7 +324,7 @@ export default function ProductTypesPage() {
 
       {/* Table draws its own card, spinner and empty state, so there is
           no second container or page-level ternary around it. */}
-      <Table headers={["Product Type", "Code", "Category Group", "Description", "Actions"]} loading={loading}>
+      <Table headers={["Product Type", "Code", "Category Group", "Companies", "Description", "Actions"]} loading={loading}>
             {filtered.map((t) => (
               <tr
                 key={t.id}
@@ -319,6 +343,24 @@ export default function ProductTypesPage() {
                 </td>
                 <td className="py-4 px-5 text-xs font-semibold text-slate-700 dark:text-slate-350">
                   {t.category}
+                </td>
+                <td className="py-4 px-5 text-xs">
+                  {(t.company_names || []).length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {(t.company_names || []).map((c) => (
+                        <span
+                          key={c}
+                          className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-[#0d2336] dark:text-slate-200"
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="italic text-slate-400" title="Shows on New Lead only for companies whose products are this type">
+                      Not set
+                    </span>
+                  )}
                 </td>
                 <td className="py-4 px-5 text-xs text-slate-500 dark:text-slate-450">
                   {t.description || <span className="italic">No description</span>}
@@ -362,7 +404,7 @@ export default function ProductTypesPage() {
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         title="Add Product Type"
-        hasUnsavedChanges={name.trim() !== "" || code.trim() !== "" || category.trim() !== "" || description.trim() !== ""}
+        hasUnsavedChanges={name.trim() !== "" || code.trim() !== "" || category.trim() !== "" || description.trim() !== "" || companyIds.length > 0}
       >
         <form onSubmit={handleAdd} className="space-y-4">
           <Input
@@ -405,6 +447,20 @@ export default function ProductTypesPage() {
             </div>
           </div>
 
+          <div className="space-y-1">
+            <SearchableMultiSelect
+              label="Companies"
+              placeholder="Choose the companies this type is for"
+              options={companies}
+              selectedIds={companyIds}
+              onChange={setCompanyIds}
+            />
+            <p className="text-[11px] text-slate-400">
+              New Lead lists this type for leads of these companies. Leave empty to show it only where a company&apos;s
+              products are this type.
+            </p>
+          </div>
+
           <div className="space-y-1.5">
             <label className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Description
@@ -441,7 +497,7 @@ export default function ProductTypesPage() {
             setTypeToEdit(null);
           }}
           title="Edit Product Type"
-          hasUnsavedChanges={editTypeName !== typeToEdit.name || editTypeCode !== typeToEdit.code || editTypeCategory !== typeToEdit.category || editTypeDescription !== (typeToEdit.description || "")}
+          hasUnsavedChanges={editTypeName !== typeToEdit.name || editTypeCode !== typeToEdit.code || editTypeCategory !== typeToEdit.category || editTypeDescription !== (typeToEdit.description || "") || !sameIds(editCompanyIds, typeToEdit.company_ids || [])}
         >
           <form onSubmit={handleUpdateType} className="space-y-4">
             <Input
@@ -482,6 +538,20 @@ export default function ProductTypesPage() {
                   ▼
                 </span>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <SearchableMultiSelect
+                label="Companies"
+                placeholder="Choose the companies this type is for"
+                options={companies}
+                selectedIds={editCompanyIds}
+                onChange={setEditCompanyIds}
+              />
+              <p className="text-[11px] text-slate-400">
+                New Lead lists this type for leads of these companies. Leave empty to show it only where a
+                company&apos;s products are this type.
+              </p>
             </div>
 
             <div className="space-y-1.5">
