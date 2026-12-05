@@ -231,6 +231,27 @@ function groupPages(group: DBMenuItem, extra: ExtraActions = {}): MatrixRow[] {
   ]);
 }
 
+/** In the catalogue but checked by nothing on the server, so a tick would
+    promise what it does not do: leads and customers are edited and deleted
+    by who owns them, companies and locations only by the super admin, and
+    the procurement keys are unused. Left off the matrix (grants already
+    made stay, and do nothing). */
+const NOT_ENFORCED = new Set([
+  "lead.update",
+  "lead.delete",
+  "customer.create",
+  "customer.update",
+  "customer.delete",
+  "company.create",
+  "company.update",
+  "company.delete",
+  "location.create",
+  "location.update",
+  "location.delete",
+  "procurement.approve",
+  "procurement_desk.read",
+]);
+
 /** Places every permission in the catalogue on the matrix, so none can be
     granted or taken away only behind the scenes: under the first page whose
     key shares its prefix ("lead.delete" under Leads), the rest in an
@@ -246,7 +267,7 @@ function placeCatalogue(tree: DBMenuItem[], catalogue: Permission[]) {
   const extra: ExtraActions = {};
   const other: MatrixRow[] = [];
   for (const name of catalogue.map((p) => p.name).sort()) {
-    if (!name || shown.has(name)) continue;
+    if (!name || shown.has(name) || NOT_ENFORCED.has(name)) continue;
     shown.add(name);
     const prefix = name.split(".")[0];
     const page = pages.find((p) => (p.permission_key || "").split(".")[0] === prefix);
