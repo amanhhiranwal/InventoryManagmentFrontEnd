@@ -48,6 +48,7 @@ import { passwordProblem } from "@/features/auth/utils/passwordRules";
 import PasswordRules from "@/features/auth/components/PasswordRules";
 import { getDepartmentsApi, type Department } from "@/features/procurement/api/procurement.api";
 import UserBulkUploadModal from "@/features/users/components/UserBulkUploadModal";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** Department picker, labelled like the Input fields around it. */
 function DepartmentSelect({
@@ -328,16 +329,21 @@ export default function UserListPage() {
 
   /* The page of users on screen. Only this depends on the page number
      and the search, so turning a page is one request. */
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
 
-      const usersResponse = await getUsersApi(currentPage, pageSize, {
-        search: appliedSearch,
-      });
-
-      setUsers(usersResponse.data);
-      setTotalItems(usersResponse.total);
+      await showThenRefresh(
+        ["users", currentPage, pageSize, appliedSearch],
+        () => getUsersApi(currentPage, pageSize, { search: appliedSearch }),
+        (answer) => {
+          setUsers(answer.data);
+          setTotalItems(answer.total);
+          setLoading(false);
+        },
+      );
     } catch (err: unknown) {
       console.error(err);
       const axiosError = err as AxiosError<{ message?: string; detail?: string }>;
@@ -348,7 +354,7 @@ export default function UserListPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, appliedSearch, addToast]);
+  }, [currentPage, appliedSearch, addToast, showThenRefresh]);
 
   /* The masters behind the modals: the roles, the companies, and
      everyone the Reports To picker can offer. None of them change as you

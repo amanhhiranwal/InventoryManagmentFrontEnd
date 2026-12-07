@@ -22,6 +22,7 @@ import {
 } from "@/features/fulfilment/api/fulfilment.api";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, day, humanize, when } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 25;
 const SUB = "mt-0.5 block text-[11px] text-[#777777] dark:text-slate-400";
@@ -87,15 +88,19 @@ export default function DeskHistory({ desk, decision }: { desk: HistoryDesk; dec
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getDeskHistoryApi(desk, decision, page, PAGE_SIZE);
-      if (request !== latest.current) return;
-      setRows(answer.rows);
-      setTotal(answer.total);
+      const ask = () => getDeskHistoryApi(desk, decision, page, PAGE_SIZE);
+      await showThenRefresh(["desk-history", desk, decision, page], ask, (answer) => {
+        setRows(answer.rows);
+        setTotal(answer.total);
+        setLoading(false);
+      });
     } catch (failure) {
       if (request === latest.current) {
         const detail = (failure as { response?: { data?: { detail?: string } } })?.response?.data?.detail;
@@ -104,7 +109,7 @@ export default function DeskHistory({ desk, decision }: { desk: HistoryDesk; dec
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [desk, decision, page]);
+  }, [desk, decision, page, showThenRefresh]);
 
   useEffect(() => {
     load();

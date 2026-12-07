@@ -30,6 +30,7 @@ import {
 } from "@/features/procurement/api/procurement.api";
 import { ErrorState } from "@/features/procurement/components/shared";
 import { useUIStore } from "@/lib/store/ui.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 25;
 
@@ -51,17 +52,22 @@ export default function ProductCategoriesPage() {
   const [toDelete, setToDelete] = useState<ProductCategory | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setRows(await getProductCategoriesApi(false));
+      await showThenRefresh(["product-categories"], () => getProductCategoriesApi(false), (answer) => {
+        setRows(answer);
+        setLoading(false);
+      });
     } catch (failure) {
       setError(errorDetail(failure, "Could not load product categories."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showThenRefresh]);
 
   useEffect(() => {
     load();

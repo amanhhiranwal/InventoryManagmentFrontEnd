@@ -25,6 +25,7 @@ import Modal from "@/components/ui/Modal";
 import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
+import { forgetDropdowns, useShowThenRefresh } from "@/lib/requestMemory";
 
 interface StateRow {
   id: string;
@@ -106,18 +107,23 @@ export default function StatesPage() {
   const [gstCode, setGstCode] = useState("");
   const [country, setCountry] = useState("India");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchStates = useCallback(async () => {
     try {
       setLoading(true);
-      const { data } = await api.get("/api/v1/states/");
-      setStates(data?.data || []);
+      forgetDropdowns();
+      await showThenRefresh(["states"], async () => (await api.get("/api/v1/states/")).data, (answer) => {
+        setStates(answer?.data || []);
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
       addToast("Could not load the states.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchStates();

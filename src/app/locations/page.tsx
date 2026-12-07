@@ -28,6 +28,7 @@ import {
   PrimaryAction,
 } from "@/components/crm/ListPageShell";
 import Table from "@/components/ui/Table";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function LocationsPage() {
   const { addToast } = useUIStore();
@@ -79,16 +80,18 @@ export default function LocationsPage() {
   const canDeleteLocation = superAdmin;
   const showAddLocation = superAdmin;
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchLocationsAndCompanies = useCallback(async () => {
     try {
       setLoading(true);
-      const [locationsData, companiesResponse] = await Promise.all([
-        getLocationsApi(currentPage, pageSize),
-        getCompaniesApi(1, 100),
-      ]);
-      setLocations(locationsData.data);
-      setTotalItems(locationsData.total);
-      setCompanies(companiesResponse.data);
+      const ask = () => Promise.all([getLocationsApi(currentPage, pageSize), getCompaniesApi(1, 100)]);
+      await showThenRefresh(["locations", currentPage], ask, ([locationsData, companiesResponse]) => {
+        setLocations(locationsData.data);
+        setTotalItems(locationsData.total);
+        setCompanies(companiesResponse.data);
+        setLoading(false);
+      });
     } catch (err: unknown) {
       console.error(err);
       const axiosError = err as AxiosError<{ message?: string }>;
@@ -96,7 +99,7 @@ export default function LocationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, addToast]);
+  }, [currentPage, addToast, showThenRefresh]);
 
   useEffect(() => {
     if (canViewLocations) {

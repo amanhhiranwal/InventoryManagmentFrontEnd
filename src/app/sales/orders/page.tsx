@@ -136,6 +136,7 @@ import { useCloseOnOutsideClick } from "@/components/crm/useCloseOnOutsideClick"
 import { SortTh, useTableSort } from "@/components/crm/sort";
 import { RowMenu } from "@/components/crm/RowMenu";
 import { hasPermission } from "@/features/auth/utils/permissions";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** The columns the sales order list can be ordered by. */
 type OrderSortKey =
@@ -715,6 +716,8 @@ export default function OrdersListPage() {
      FETCH ORDERS
   ======================================================= */
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchOrders = useCallback(
     async (showRefresh = false) => {
       try {
@@ -724,16 +727,14 @@ export default function OrdersListPage() {
           setLoading(true);
         }
 
-        const answer = await getSalesOrdersPageApi({
-          page,
-          size: PAGE_SIZE,
-          search: appliedSearch,
-          status: statusForTab(activeTab),
-        });
+        const query = { page, size: PAGE_SIZE, search: appliedSearch, status: statusForTab(activeTab) };
 
-        setOrders(answer.orders as unknown as Order[]);
-        setTotalOrders(answer.total);
-        setOrderSummary(answer.summary);
+        await showThenRefresh(["orders", query], () => getSalesOrdersPageApi(query), (answer) => {
+          setOrders(answer.orders as unknown as Order[]);
+          setTotalOrders(answer.total);
+          setOrderSummary(answer.summary);
+          setLoading(false);
+        });
       } catch (error) {
         console.error(error);
 
@@ -743,7 +744,7 @@ export default function OrdersListPage() {
         setRefreshing(false);
       }
     },
-    [addToast, page, appliedSearch, activeTab],
+    [addToast, page, appliedSearch, activeTab, showThenRefresh],
   );
 
   /* Persist a sales order status change. The previous implementation had

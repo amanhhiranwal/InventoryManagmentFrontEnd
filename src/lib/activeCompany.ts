@@ -7,6 +7,8 @@
  * company the person works in, exactly as before the switcher.
  */
 
+import { useSyncExternalStore } from "react";
+
 export const COMPANY_HEADER = "X-Company-Id";
 const KEY = "active-company";
 
@@ -35,6 +37,28 @@ export function writeActiveCompany(value: ActiveCompany | null): void {
     if (value) window.localStorage.setItem(KEY, JSON.stringify(value));
     else window.localStorage.removeItem(KEY);
   } catch {
-    // Storage blocked: the pick lasts until the page reloads only.
+    // Storage blocked: the pick cannot be kept, so every company stays.
   }
+  listeners.forEach((changed) => changed());
+}
+
+const listeners = new Set<() => void>();
+
+function subscribe(changed: () => void) {
+  listeners.add(changed);
+  // Picked in another tab.
+  window.addEventListener("storage", changed);
+  return () => {
+    listeners.delete(changed);
+    window.removeEventListener("storage", changed);
+  };
+}
+
+/** The picked company's id ("" for all), redrawing when it changes. */
+export function useActiveCompanyId(userId: string | null | undefined): string {
+  return useSyncExternalStore(
+    subscribe,
+    () => readActiveCompany(userId)?.id ?? "",
+    () => "",
+  );
 }

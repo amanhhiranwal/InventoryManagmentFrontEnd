@@ -24,6 +24,7 @@ import PurchaseOrderKpis from "@/features/procurement/components/PurchaseOrderKp
 import ViewSwitch from "@/features/procurement/components/ViewSwitch";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, ProcStatus, day, money } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -109,24 +110,28 @@ function PurchaseOrders() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getPurchaseOrdersApi({ status: status ?? undefined, search: query || undefined, page, size: PAGE_SIZE });
-      if (request !== latest.current) return;
-      setRows(answer.data);
-      setTotal(answer.total);
-      setCounts(answer.counts || {});
-      setSummary(answer.summary);
+      const params = { status: status ?? undefined, search: query || undefined, page, size: PAGE_SIZE };
+      await showThenRefresh(["purchase-orders", params], () => getPurchaseOrdersApi(params), (answer) => {
+        setRows(answer.data);
+        setTotal(answer.total);
+        setCounts(answer.counts || {});
+        setSummary(answer.summary);
+        setLoading(false);
+      });
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load purchase orders."));
       throw failure;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [status, query, page]);
+  }, [status, query, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});

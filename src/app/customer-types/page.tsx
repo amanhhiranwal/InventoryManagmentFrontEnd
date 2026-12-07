@@ -20,6 +20,7 @@ import {
   deleteCustomerTypeApi,
   CustomerTypeModel,
 } from "@/features/inventory/api/inventory.api";
+import { forgetDropdowns, useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function CustomerTypesPage() {
   const { addToast } = useUIStore();
@@ -40,18 +41,23 @@ export default function CustomerTypesPage() {
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchCustomerTypes = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await getCustomerTypesApi();
-      setTypes(data);
+      forgetDropdowns();
+      await showThenRefresh(["customer-types"], getCustomerTypesApi, (data) => {
+        setTypes(data);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to fetch customer types.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchCustomerTypes();

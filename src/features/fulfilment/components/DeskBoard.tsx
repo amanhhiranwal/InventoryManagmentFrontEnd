@@ -42,6 +42,7 @@ import {
   money,
   stageLabel,
 } from "@/features/fulfilment/api/fulfilment.api";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** What a desk's panel can say about the approve button for one order. */
 export interface DeskAction {
@@ -121,14 +122,19 @@ export default function DeskBoard({
   const [deciding, setDeciding] = useState(false);
   const [action, setAction] = useState<DeskAction>({});
 
+  const showThenRefresh = useShowThenRefresh();
+
   const refresh = useCallback(
     async (quiet = false) => {
       try {
         if (quiet) setRefreshing(true);
         else setLoading(true);
 
-        setQueue(await load());
-        setDenied(false);
+        await showThenRefresh(["desk", title], load, (answer) => {
+          setQueue(answer);
+          setDenied(false);
+          setLoading(false);
+        });
       } catch (error) {
         const status = (error as { response?: { status?: number } })?.response
           ?.status;
@@ -140,7 +146,7 @@ export default function DeskBoard({
         setRefreshing(false);
       }
     },
-    [load, addToast],
+    [load, title, addToast, showThenRefresh],
   );
 
   useEffect(() => {

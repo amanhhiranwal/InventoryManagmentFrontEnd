@@ -32,6 +32,7 @@ import { getMyWarehousesApi, MyWarehouse } from "@/features/locations/api/locati
 import { GrnPage, getGrnsApi } from "@/features/stock/api/grn.api";
 import { GrnStatusPill, SELECT, TH, errorText, qty } from "@/features/stock/components/stockUi";
 import { formatDate } from "@/lib/datetime";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -66,26 +67,31 @@ export default function StockInPage() {
       .catch((err: unknown) => setError(errorText(err, "Could not load your warehouses.")));
   }, [canView]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getGrnsApi({
+      const params = {
         warehouse_id: warehouseId || undefined,
         status: status || undefined,
         search: query || undefined,
         page,
         size: PAGE_SIZE,
+      };
+      await showThenRefresh(["stock-in", params], () => getGrnsApi(params), (answer) => {
+        setResult(answer);
+        setLoading(false);
       });
-      if (request === latest.current) setResult(answer);
     } catch (err: unknown) {
       if (request === latest.current) setError(errorText(err, "Could not load goods receipts."));
       throw err;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [warehouseId, status, query, page]);
+  }, [warehouseId, status, query, page, showThenRefresh]);
 
   useEffect(() => {
     if (!canView) return;

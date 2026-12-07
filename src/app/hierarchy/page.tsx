@@ -28,6 +28,7 @@ import Button from "@/components/ui/Button";
 import { getUsersApi, updateUserApi, User } from "@/features/users/api/users.api";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
+import { forgetDropdowns, useShowThenRefresh } from "@/lib/requestMemory";
 
 /** One place on the chart: usually one person, or several managers at the
     same level who share someone beneath them (two Directors over the
@@ -312,18 +313,23 @@ export default function HierarchyPage() {
   const [saving, setSaving] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const page = await getUsersApi(1, 500);
-      setUsers(page.data);
+      forgetDropdowns();
+      await showThenRefresh(["hierarchy"], () => getUsersApi(1, 500), (answer) => {
+        setUsers(answer.data);
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
       addToast("Could not load the reporting chart.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     load();

@@ -15,6 +15,7 @@ import {
   FiCheckCircle,
 } from "react-icons/fi";
 import { CgSpinner } from "react-icons/cg";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** The pipeline as a spreadsheet: one row per lead, with what it is
     worth, so "Export Summary" produces an actual file. It used to raise a
@@ -44,44 +45,47 @@ export default function ReportsPage() {
   const [ordersCount, setOrdersCount] = useState(0);
   const [totalRevenue, setTotalRevenue] = useState(0);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchReportsData = useCallback(async () => {
     try {
       setLoading(true);
 
-      // Fetch CRM leads data
-      try {
-        const lData = await getLeadsApi();
-        setLeads(lData || []);
+      const ask = () => Promise.allSettled([getLeadsApi(), api.get("/api/v1/orders")]);
 
-        let rev = 0;
-        (lData || []).forEach((lead) => {
-          if (lead.quotation_items && lead.quotation_items.length > 0) {
-            lead.quotation_items.forEach((item) => {
-              rev += (item.qty || 1) * (item.price || 0);
-            });
-          }
-        });
-        setTotalRevenue(rev);
-      } catch (err) {
-        console.error("Failed to load leads for reports:", err);
-      }
+      await showThenRefresh(["reports"], ask, ([leadsResult, ordersResult]) => {
+        if (leadsResult.status === "fulfilled") {
+          const lData = leadsResult.value || [];
+          setLeads(lData);
 
-      // Fetch Sales orders count
-      try {
-        const res = await api.get("/api/v1/orders");
-        if (res.data?.success) {
-          setOrdersCount(res.data.data?.length || 0);
+          let rev = 0;
+          lData.forEach((lead) => {
+            if (lead.quotation_items && lead.quotation_items.length > 0) {
+              lead.quotation_items.forEach((item) => {
+                rev += (item.qty || 1) * (item.price || 0);
+              });
+            }
+          });
+          setTotalRevenue(rev);
+        } else {
+          console.error("Failed to load leads for reports:", leadsResult.reason);
         }
-      } catch (err) {
-        console.error("Failed to load sales orders for reports:", err);
-      }
+
+        if (ordersResult.status === "rejected") {
+          console.error("Failed to load sales orders for reports:", ordersResult.reason);
+        } else if (ordersResult.value.data?.success) {
+          setOrdersCount(ordersResult.value.data.data?.length || 0);
+        }
+
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to compile executive reports.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchReportsData();

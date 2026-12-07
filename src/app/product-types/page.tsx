@@ -42,6 +42,7 @@ import {
   CategoryGroupModel,
 } from "@/features/inventory/api/inventory.api";
 import { CgSpinner } from "react-icons/cg";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 interface ProductType {
   id: string;
@@ -106,11 +107,15 @@ export default function ProductTypesPage() {
   const [newFieldRequired, setNewFieldRequired] = useState(false);
   const [newFieldOptions, setNewFieldOptions] = useState(""); // comma separated options
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchProductTypes = useCallback(async () => {
     setLoading(true);
     try {
-      const ptData = await getProductTypesApi();
-      setTypes(Array.isArray(ptData) ? ptData : []);
+      await showThenRefresh(["product-types"], getProductTypesApi, (ptData) => {
+        setTypes(Array.isArray(ptData) ? ptData : []);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to fetch product types.", "error");
@@ -127,7 +132,7 @@ export default function ProductTypesPage() {
       console.error(err);
     }
     setLoading(false);
-  }, [addToast, category]);
+  }, [addToast, category, showThenRefresh]);
 
   useEffect(() => {
     fetchProductTypes();

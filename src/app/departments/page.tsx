@@ -30,6 +30,7 @@ import {
 import { ErrorState, INPUT, LABEL } from "@/features/procurement/components/shared";
 import { getUsersApi, type User } from "@/features/users/api/users.api";
 import { useUIStore } from "@/lib/store/ui.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function DepartmentsPage() {
   const { addToast } = useUIStore();
@@ -51,17 +52,22 @@ export default function DepartmentsPage() {
   const [toDelete, setToDelete] = useState<Department | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      setRows(await getDepartmentsApi());
+      await showThenRefresh(["departments"], getDepartmentsApi, (answer) => {
+        setRows(answer);
+        setLoading(false);
+      });
     } catch (failure) {
       setError(errorDetail(failure, "Could not load departments."));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showThenRefresh]);
 
   useEffect(() => {
     load();

@@ -67,6 +67,7 @@ import {
   FiCopy,
 } from "react-icons/fi";
 import { CgSpinner } from "react-icons/cg";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /**
  * Why a count and its serial numbers disagree, or null when they match.
@@ -410,22 +411,27 @@ export default function InventoryPage() {
      thousand rows for a catalogue somebody has just uploaded a price list
      into. The totals still describe the whole catalogue, because they are
      no longer made of the rows on screen. */
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchItems = useCallback(async () => {
     try {
       setLoading(true);
 
-      const page = await getInventoryItemsApi({
+      const query = {
         search: appliedSearch || undefined,
         company_id: selectedFilterCompany || undefined,
         product_type_code: selectedFilterCategory || undefined,
         page: currentPage,
         size: pageSize,
-      });
+      };
 
-      setItems(page.items);
-      setTotalItems(page.total);
-      setSummary(page.summary);
-      setTypeCounts(page.counts);
+      await showThenRefresh(["inventory", query], () => getInventoryItemsApi(query), (page) => {
+        setItems(page.items);
+        setTotalItems(page.total);
+        setSummary(page.summary);
+        setTypeCounts(page.counts);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to fetch inventory item records.", "error");
@@ -439,6 +445,7 @@ export default function InventoryPage() {
     currentPage,
     pageSize,
     addToast,
+    showThenRefresh,
   ]);
 
   const fetchUnits = useCallback(async () => {

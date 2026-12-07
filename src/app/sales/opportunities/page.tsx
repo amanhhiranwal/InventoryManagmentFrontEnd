@@ -141,6 +141,7 @@ import {
   websiteError,
 } from "@/lib/fieldChecks";
 import { RowMenu } from "@/components/crm/RowMenu";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 interface ProductItem {
   name: string;
@@ -742,6 +743,8 @@ function OpportunitiesPageInner() {
   const [loggingActivity, setLoggingActivity] = useState(false);
 
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchOpportunities = useCallback(
     async (silent = false) => {
       try {
@@ -751,15 +754,14 @@ function OpportunitiesPageInner() {
           setLoading(true);
         }
 
-        const answer = await getOpportunitiesPageApi({
-          page,
-          size: PAGE_SIZE,
-          search: appliedSearch,
-        });
+        const query = { page, size: PAGE_SIZE, search: appliedSearch };
 
-        setOpps(answer.opportunities.map(mapLeadToOpportunity));
-        setTotalOpps(answer.total);
-        setOppSummary(answer.summary);
+        await showThenRefresh(["opportunities", query], () => getOpportunitiesPageApi(query), (answer) => {
+          setOpps(answer.opportunities.map(mapLeadToOpportunity));
+          setTotalOpps(answer.total);
+          setOppSummary(answer.summary);
+          setLoading(false);
+        });
       } catch (error) {
         console.error("Failed to fetch opportunities:", error);
 
@@ -769,7 +771,7 @@ function OpportunitiesPageInner() {
         setRefreshing(false);
       }
     },
-    [addToast, page, appliedSearch],
+    [addToast, page, appliedSearch, showThenRefresh],
   );
 
   const fetchSalesUsers = async () => {

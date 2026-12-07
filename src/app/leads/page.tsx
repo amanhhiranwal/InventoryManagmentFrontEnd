@@ -110,6 +110,7 @@ import {
 } from "react-icons/fi";
 
 import { CgSpinner } from "react-icons/cg";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /* ============================================================================
    TYPES
@@ -750,26 +751,27 @@ export default function LeadsPage() {
      person can see - not a filter over the ten rows the browser happens
      to be holding, which found nothing for a customer on page 3 and said
      there were none. */
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchLeads = useCallback(async () => {
     try {
       setLoading(true);
 
-      const page = await getLeadsPageApi({
-        page: currentPage,
-        size: PAGE_SIZE,
-        search: appliedSearch,
-      });
+      const query = { page: currentPage, size: PAGE_SIZE, search: appliedSearch };
 
-      setLeads(page.leads);
-      setTotalLeadRecords(page.total);
-      setLeadSummary(page.summary);
+      await showThenRefresh(["leads", query], () => getLeadsPageApi(query), (page) => {
+        setLeads(page.leads);
+        setTotalLeadRecords(page.total);
+        setLeadSummary(page.summary);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to load leads from system.", "error");
     } finally {
       setLoading(false);
     }
-  }, [currentPage, appliedSearch, addToast]);
+  }, [currentPage, appliedSearch, addToast, showThenRefresh]);
 
   const loadActivities = useCallback(
     async (leadId: number | string) => {
@@ -871,13 +873,16 @@ export default function LeadsPage() {
 
   useEffect(() => {
     fetchLeads();
+  }, [fetchLeads]);
+
+  /* The lists behind the form do not change as you turn a page. */
+  useEffect(() => {
     fetchUsers();
     fetchCustomerTypes();
     fetchStates();
     fetchLeadSources();
     fetchCompanies();
   }, [
-    fetchLeads,
     fetchUsers,
     fetchCustomerTypes,
     fetchStates,

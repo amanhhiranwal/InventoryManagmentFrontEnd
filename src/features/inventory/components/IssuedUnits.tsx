@@ -38,6 +38,7 @@ import {
   type StockOutPage,
 } from "@/features/inventory/api/inventory.api";
 import { formatDateTime } from "@/lib/datetime";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -74,6 +75,8 @@ export default function IssuedUnits({ switcher }: { switcher: ReactNode }) {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
 
@@ -81,14 +84,17 @@ export default function IssuedUnits({ switcher }: { switcher: ReactNode }) {
     setError(null);
 
     try {
-      const answer = await getStockOutApi({
+      const params = {
         search: query || undefined,
         view: view ?? undefined,
         page,
         size: PAGE_SIZE,
-      });
+      };
 
-      if (request === latest.current) setResult(answer);
+      await showThenRefresh(["issued-units", params], () => getStockOutApi(params), (answer) => {
+        setResult(answer);
+        setLoading(false);
+      });
     } catch (failure: unknown) {
       const detail = (failure as { response?: { data?: { detail?: string } } })
         ?.response?.data?.detail;
@@ -100,7 +106,7 @@ export default function IssuedUnits({ switcher }: { switcher: ReactNode }) {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [query, view, page]);
+  }, [query, view, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {

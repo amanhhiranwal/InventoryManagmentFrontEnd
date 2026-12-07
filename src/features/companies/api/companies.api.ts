@@ -9,6 +9,8 @@ export interface Company {
   website?: string;
   gst_number?: string;
   cin_number?: string;
+  /** Companies with the same group share their sales records. */
+  sales_group?: string | null;
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
@@ -28,6 +30,8 @@ export interface CreateCompanyPayload {
   website?: string;
   gst_number?: string;
   cin_number?: string;
+  /** Companies with the same group share their sales records. */
+  sales_group?: string | null;
   address_line_1?: string;
   address_line_2?: string;
   city?: string;

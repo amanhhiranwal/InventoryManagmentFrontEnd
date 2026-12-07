@@ -16,7 +16,7 @@ import { FaCaretDown } from "react-icons/fa";
 import { FiBriefcase } from "react-icons/fi";
 
 import { useAuthStore } from "@/features/auth/store/auth.store";
-import { readActiveCompany, writeActiveCompany } from "@/lib/activeCompany";
+import { readActiveCompany, useActiveCompanyId, writeActiveCompany } from "@/lib/activeCompany";
 import api from "@/lib/axios";
 
 const BOX =
@@ -26,7 +26,8 @@ export default function CompanySwitcher() {
   const user = useAuthStore((state) => state.user);
   const superAdmin = Boolean(user?.is_super_admin);
   const [companies, setCompanies] = useState<{ id: string; name: string }[] | null>(null);
-  const picked = readActiveCompany(user?.id);
+  const pickedId = useActiveCompanyId(user?.id);
+  const picked = companies?.find((c) => c.id === pickedId) ?? null;
 
   useEffect(() => {
     if (!user?.id) return;
@@ -39,7 +40,6 @@ export default function CompanySwitcher() {
         const current = readActiveCompany(user.id);
         if (current && !list.some((c) => c.id === current.id)) {
           writeActiveCompany(null);
-          window.location.reload();
         }
       })
       .catch(() => setCompanies([]));
@@ -57,9 +57,8 @@ export default function CompanySwitcher() {
 
   const choose = (id: string) => {
     const company = companies.find((c) => c.id === id);
+    // The open screen reads its data again for it (LayoutWrapper).
     writeActiveCompany(company && user?.id ? { userId: user.id, id: company.id, name: company.name } : null);
-    // Every screen reads its data again for the company now picked.
-    window.location.reload();
   };
 
   const options = (
@@ -77,7 +76,7 @@ export default function CompanySwitcher() {
         <span className="sr-only">Company</span>
         <select
           className={`${BOX} cursor-pointer appearance-none truncate outline-none focus:border-[#233353]`}
-          value={picked?.id || ""}
+          value={pickedId}
           onChange={(e) => choose(e.target.value)}
           title="Switch company"
         >
@@ -100,7 +99,7 @@ export default function CompanySwitcher() {
         )}
         <select
           className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          value={picked?.id || ""}
+          value={pickedId}
           onChange={(e) => choose(e.target.value)}
         >
           {options}

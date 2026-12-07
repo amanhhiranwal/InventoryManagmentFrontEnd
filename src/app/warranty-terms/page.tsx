@@ -27,6 +27,7 @@ import Modal from "@/components/ui/Modal";
 import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 export interface WarrantyTerm {
   id: string;
@@ -115,18 +116,22 @@ export default function WarrantyTermsPage() {
     }
   };
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchTerms = useCallback(async () => {
     try {
       setLoading(true);
-      const { data } = await api.get("/api/v1/warranty-terms");
-      setTerms(data?.data || []);
+      await showThenRefresh(["warranty-terms"], async () => (await api.get("/api/v1/warranty-terms")).data, (answer) => {
+        setTerms(answer?.data || []);
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
       addToast("Could not load the warranty terms.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchTerms();

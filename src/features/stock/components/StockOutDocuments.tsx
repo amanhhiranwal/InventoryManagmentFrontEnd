@@ -32,6 +32,7 @@ import {
 } from "@/features/stock/api/stock.api";
 import { errorText, money, qty } from "@/features/stock/components/stockUi";
 import { formatDateTime } from "@/lib/datetime";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
@@ -127,22 +128,26 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getStockOutDocumentsApi(kind, { stage, search: query || undefined, page, size: PAGE_SIZE });
-      if (request !== latest.current) return;
-      setRows(answer.data);
-      setTotal(answer.total);
-      setSummary(answer.summary);
+      const params = { stage, search: query || undefined, page, size: PAGE_SIZE };
+      await showThenRefresh(["stock-out-documents", kind, params], () => getStockOutDocumentsApi(kind, params), (answer) => {
+        setRows(answer.data);
+        setTotal(answer.total);
+        setSummary(answer.summary);
+        setLoading(false);
+      });
     } catch (err: unknown) {
       if (request === latest.current) setError(errorText(err, `Could not load the ${copy.noun}.`));
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [kind, stage, query, page, copy.noun]);
+  }, [kind, stage, query, page, copy.noun, showThenRefresh]);
 
   useEffect(() => {
     void load();

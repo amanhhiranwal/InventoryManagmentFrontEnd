@@ -34,6 +34,7 @@ import {
   type OpportunityModel,
 } from "@/features/opportunities/api/opportunities.api";
 import { useUIStore } from "@/lib/store/ui.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /* ============================================================
    TYPES
@@ -555,39 +556,44 @@ export default function Dashboard() {
      FETCH DATA
   ========================================================== */
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchData = useCallback(async () => {
     try {
       setRefreshing(true);
 
-      const [leadsResult, opportunitiesResult, ordersResult] =
-        await Promise.allSettled([
+      const ask = () =>
+        Promise.allSettled([
           getLeadsApi(),
           getOpportunitiesApi(),
           getSalesOrdersApi(),
         ]);
 
-      setOpportunities(
-        opportunitiesResult.status === "fulfilled"
-          ? opportunitiesResult.value || []
-          : [],
-      );
+      await showThenRefresh(["dashboard"], ask, ([leadsResult, opportunitiesResult, ordersResult]) => {
+        setOpportunities(
+          opportunitiesResult.status === "fulfilled"
+            ? opportunitiesResult.value || []
+            : [],
+        );
 
-      if (ordersResult.status === "fulfilled") {
-        setSalesOrders(ordersResult.value || []);
-      } else {
-        console.error("Failed to load sales orders:", ordersResult.reason);
+        if (ordersResult.status === "fulfilled") {
+          setSalesOrders(ordersResult.value || []);
+        } else {
+          console.error("Failed to load sales orders:", ordersResult.reason);
 
-        setSalesOrders([]);
-      }
+          setSalesOrders([]);
+        }
 
-      if (leadsResult.status === "fulfilled") {
-        setDbLeads((leadsResult.value || []) as DashboardLead[]);
-      } else {
-        console.error("Failed to load leads:", leadsResult.reason);
+        if (leadsResult.status === "fulfilled") {
+          setDbLeads((leadsResult.value || []) as DashboardLead[]);
+        } else {
+          console.error("Failed to load leads:", leadsResult.reason);
 
-        setDbLeads([]);
-      }
+          setDbLeads([]);
+        }
 
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
 
@@ -599,7 +605,7 @@ export default function Dashboard() {
         setRefreshing(false);
       }, 500);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchData();

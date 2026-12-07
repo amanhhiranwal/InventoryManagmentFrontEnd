@@ -37,6 +37,7 @@ import PaymentDecision from "./PaymentDecision";
 import { ErrorState, INPUT, LABEL, PaymentStatusPill, day, money } from "./shared";
 import { toDateInput } from "@/lib/datetime";
 import { useUIStore } from "@/lib/store/ui.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 /** How many payments a day shows before "+N more". */
@@ -118,19 +119,24 @@ export default function PaymentCalendar({
   const first = toDateInput(gridStart);
   const last = toDateInput(gridDays[41]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getPaymentCalendarApi({ start: first, end: last });
-      if (request === latest.current) setData(answer);
+      const ask = () => getPaymentCalendarApi({ start: first, end: last });
+      await showThenRefresh(["payment-calendar", first, last], ask, (answer) => {
+        setData(answer);
+        setLoading(false);
+      });
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load the payment calendar."));
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [first, last]);
+  }, [first, last, showThenRefresh]);
 
   useEffect(() => {
     load();

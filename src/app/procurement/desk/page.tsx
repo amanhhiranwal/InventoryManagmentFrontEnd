@@ -45,6 +45,7 @@ import {
   day,
   humanize,
 } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -176,6 +177,8 @@ export default function ProcurementDeskPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
@@ -186,18 +189,19 @@ export default function ProcurementDeskPage() {
       Object.entries(filters).forEach(([key, value]) => {
         if (value) params[key] = value;
       });
-      const answer = await getDeskApi(params);
-      if (request !== latest.current) return;
-      setRows(answer.data);
-      setTotal(answer.total);
-      setKpis(answer.kpis);
+      await showThenRefresh(["procurement-desk", params], () => getDeskApi(params), (answer) => {
+        setRows(answer.data);
+        setTotal(answer.total);
+        setKpis(answer.kpis);
+        setLoading(false);
+      });
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load the procurement desk."));
       throw failure;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [page, query, tab, filters]);
+  }, [page, query, tab, filters, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});

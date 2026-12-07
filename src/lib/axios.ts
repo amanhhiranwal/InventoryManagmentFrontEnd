@@ -2,6 +2,7 @@ import axios from "axios";
 import Cookies from "js-cookie";
 import { useUIStore } from "./store/ui.store";
 import { COMPANY_HEADER, readActiveCompany, writeActiveCompany } from "./activeCompany";
+import { rememberingAdapter } from "./requestMemory";
 import { useAuthStore } from "@/features/auth/store/auth.store";
 
 declare module "axios" {
@@ -14,6 +15,9 @@ const api = axios.create({
   baseURL: process.env.NEXT_PUBLIC_API_URL || "",
   timeout: 10000,
 });
+
+// One request for what several parts of a screen ask at once (requestMemory).
+api.defaults.adapter = rememberingAdapter(axios.getAdapter(api.defaults.adapter));
 
 api.interceptors.request.use(
   (config) => {

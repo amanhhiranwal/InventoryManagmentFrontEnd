@@ -20,6 +20,7 @@ import {
   deleteCategoryGroupApi,
   CategoryGroupModel,
 } from "@/features/inventory/api/inventory.api";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function CategoryGroupsPage() {
   const { addToast } = useUIStore();
@@ -39,18 +40,22 @@ export default function CategoryGroupsPage() {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchCategoryGroups = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await getCategoryGroupsApi();
-      setGroups(data);
+      await showThenRefresh(["category-groups"], getCategoryGroupsApi, (answer) => {
+        setGroups(answer);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to fetch category groups.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchCategoryGroups();

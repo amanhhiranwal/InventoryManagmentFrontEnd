@@ -19,6 +19,7 @@ import { errorDetail, getVendorsApi, type Vendor, type VendorSummary } from "@/f
 import KpiCards, { compactMoney } from "@/features/procurement/components/KpiCards";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { Empty, ErrorState, Loading, ProcStatus, humanize } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -86,24 +87,28 @@ export default function VendorsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getVendorsApi({ status: status ?? undefined, search: query || undefined, page, size: PAGE_SIZE });
-      if (request !== latest.current) return;
-      setRows(answer.data);
-      setTotal(answer.total);
-      setCounts(answer.counts || {});
-      setSummary(answer.summary);
+      const params = { status: status ?? undefined, search: query || undefined, page, size: PAGE_SIZE };
+      await showThenRefresh(["vendors", params], () => getVendorsApi(params), (answer) => {
+        setRows(answer.data);
+        setTotal(answer.total);
+        setCounts(answer.counts || {});
+        setSummary(answer.summary);
+        setLoading(false);
+      });
     } catch (failure) {
       if (request === latest.current) setError(errorDetail(failure, "Could not load vendors."));
       throw failure;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [status, query, page]);
+  }, [status, query, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});

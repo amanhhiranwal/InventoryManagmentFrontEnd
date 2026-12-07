@@ -25,6 +25,7 @@ import Modal from "@/components/ui/Modal";
 import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
+import { forgetDropdowns, useShowThenRefresh } from "@/lib/requestMemory";
 
 interface LeadSource {
   id: string;
@@ -54,18 +55,23 @@ export default function LeadSourcesPage() {
   const [code, setCode] = useState("");
   const [description, setDescription] = useState("");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchSources = useCallback(async () => {
     try {
       setLoading(true);
-      const { data } = await api.get("/api/v1/lead-sources");
-      setSources(data?.data || []);
+      forgetDropdowns();
+      await showThenRefresh(["lead-sources"], async () => (await api.get("/api/v1/lead-sources")).data, (answer) => {
+        setSources(answer?.data || []);
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
       addToast("Could not load the lead sources.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchSources();

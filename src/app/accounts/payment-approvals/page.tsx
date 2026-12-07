@@ -29,6 +29,7 @@ import PaymentCalendar from "@/features/procurement/components/PaymentCalendar";
 import PaymentDecision, { howPaid, type Decision } from "@/features/procurement/components/PaymentDecision";
 import ViewSwitch from "@/features/procurement/components/ViewSwitch";
 import { Empty, ErrorState, Loading, PaymentStatusPill, day, money } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 type Queue = "SUBMITTED" | "APPROVED" | "RETURNED" | "PAID";
 type View = "queue" | "calendar";
@@ -72,19 +73,23 @@ function PaymentApprovals() {
   const [acting, setActing] = useState<{ row: CalendarPayment; action: Decision } | null>(null);
 
   // Every instalment of approved POs in one call, split into the queues here.
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const answer = await getPaymentCalendarApi({});
-      setRows(answer.weeks.flatMap((w) => w.rows));
+      await showThenRefresh(["payment-approvals"], () => getPaymentCalendarApi({}), (answer) => {
+        setRows(answer.weeks.flatMap((w) => w.rows));
+        setLoading(false);
+      });
     } catch (failure) {
       setError(errorDetail(failure, "Could not load the instalments."));
       throw failure;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});

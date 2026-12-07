@@ -45,6 +45,7 @@ import {
   day,
   money,
 } from "@/features/procurement/components/shared";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -239,6 +240,8 @@ export default function MyRequisitionsPage() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
@@ -246,34 +249,34 @@ export default function MyRequisitionsPage() {
     try {
       /* The waiting list is always loaded, for its tab's count; the PR
          list is not asked for while that tab is open. */
-      const [queue, answer] = await Promise.all([
-        getApprovalQueueApi(),
+      const list =
         status === WAITING
-          ? Promise.resolve(null)
-          : getMyRequisitionsApi({
-              status: status ?? undefined,
-              search: query || undefined,
-              page,
-              size: PAGE_SIZE,
-            }),
-      ]);
-      if (request !== latest.current) return;
-      setWaiting({
-        pending: queue.pending,
-        purchase_orders: queue.purchase_orders || [],
+          ? null
+          : { status: status ?? undefined, search: query || undefined, page, size: PAGE_SIZE };
+      const ask = () =>
+        Promise.all([getApprovalQueueApi(), list ? getMyRequisitionsApi(list) : Promise.resolve(null)]);
+
+      await showThenRefresh(["requisitions", list], ask, ([queue, answer]) => {
+        setWaiting({
+          pending: queue.pending,
+          purchase_orders: queue.purchase_orders || [],
+        });
+        // Open on what waits on them, when anything does.
+        if (!picked.current && queue.pending.length + (queue.purchase_orders || []).length > 0) {
+          picked.current = true;
+          setStatus(WAITING);
+        }
+        if (answer) {
+          setRows(answer.data);
+          setTotal(answer.total);
+          setCounts(answer.counts || {});
+          setSummary(answer.summary || null);
+        }
+        setLoading(false);
       });
-      // Open on what waits on them, when anything does.
-      if (!picked.current && queue.pending.length + (queue.purchase_orders || []).length > 0) {
-        picked.current = true;
-        setStatus(WAITING);
-      }
+      // Decided only once the server has answered: what was remembered
+      // from the last visit may not have shown an approval waiting now.
       picked.current = true;
-      if (answer) {
-        setRows(answer.data);
-        setTotal(answer.total);
-        setCounts(answer.counts || {});
-        setSummary(answer.summary || null);
-      }
     } catch (failure) {
       if (request === latest.current)
         setError(errorDetail(failure, "Could not load your requisitions."));
@@ -281,7 +284,7 @@ export default function MyRequisitionsPage() {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [status, query, page]);
+  }, [status, query, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});

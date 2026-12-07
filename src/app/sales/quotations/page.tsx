@@ -169,6 +169,7 @@ import { CgSpinner } from "react-icons/cg";
 import { OrderSummaryIcon, ProductItemsIcon } from "@/components/icons/SectionIcons";
 import { SortTh, useTableSort } from "@/components/crm/sort";
 import { RowMenu } from "@/components/crm/RowMenu";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** The columns the proposal list can be ordered by. */
 type QuotationSortKey =
@@ -745,25 +746,25 @@ export default function QuotationPage() {
   /* One page of proposals, searched and filtered by the server across
      every proposal this person can see - rather than over the rows the
      browser happens to be holding. */
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchQuotations = useCallback(async () => {
     try {
-      const answer = await getQuotationsPageApi({
-        page: currentPage,
-        size: ROWS_PER_PAGE,
-        search: appliedSearch,
-        status: statusTab,
-      });
+      const query = { page: currentPage, size: ROWS_PER_PAGE, search: appliedSearch, status: statusTab };
 
-      setQuotations(answer.quotations || []);
-      setTotalQuotations(answer.total);
-      setQuotationSummary(answer.summary);
+      await showThenRefresh(["quotations", query], () => getQuotationsPageApi(query), (answer) => {
+        setQuotations(answer.quotations || []);
+        setTotalQuotations(answer.total);
+        setQuotationSummary(answer.summary);
+        setLoading(false);
+      });
     } catch (error) {
       console.error(error);
       addToast("Unable to load proposals.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast, currentPage, appliedSearch, statusTab]);
+  }, [addToast, currentPage, appliedSearch, statusTab, showThenRefresh]);
 
   useEffect(() => {
     const timer = setTimeout(() => setAppliedSearch(search.trim()), 300);
@@ -820,8 +821,12 @@ export default function QuotationPage() {
 
   useEffect(() => {
     fetchQuotations();
+  }, [fetchQuotations]);
+
+  /* What the form offers does not change as you turn a page. */
+  useEffect(() => {
     fetchSupporting();
-  }, [fetchQuotations, fetchSupporting]);
+  }, [fetchSupporting]);
 
   useEffect(() => {
     function handleOutside(event: MouseEvent) {

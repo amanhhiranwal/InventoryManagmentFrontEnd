@@ -74,6 +74,7 @@ import {
 } from "@/features/stock/components/stockUi";
 import { formatDate, formatDateTime } from "@/lib/datetime";
 import { useUIStore } from "@/lib/store/ui.store";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 300;
@@ -202,6 +203,8 @@ function Stock() {
 
   const warehouseOptions = warehouses.filter((w) => !companyId || w.company_id === companyId);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
@@ -223,7 +226,7 @@ function Stock() {
         page: tab === kind ? page : 1,
         size: tab === kind ? PAGE_SIZE : 1,
       });
-      const [summaryData, stock, moves, opening, adjustments, returns, moving, counting, issues] = await Promise.all([
+      const ask = () => Promise.all([
         getStockSummaryApi({ company_id: scope.company_id, warehouse_id: scope.warehouse_id }),
         getStockBalancesApi({ ...scope, status: status || undefined, page: tab === "stock" ? page : 1, size: tab === "stock" ? PAGE_SIZE : 1 }),
         getStockLedgerApi({ ...scope, movement_type: movementType || undefined, page: tab === "ledger" ? page : 1, size: tab === "ledger" ? PAGE_SIZE : 1 }),
@@ -234,22 +237,25 @@ function Stock() {
         getCountsApi(listPage("counts")),
         docPage("department-issues"),
       ]);
-      if (request !== latest.current) return;
-      setSummary(summaryData);
-      setBalances(stock.data);
-      setLedger(moves.data);
-      setDocs({ opening: opening.data, adjustments: adjustments.data, "vendor-returns": returns.data, "department-issues": issues.data });
-      setTransfers(moving.data);
-      setCounts(counting.data);
-      setTotals({
-        stock: stock.total,
-        ledger: moves.total,
-        transfers: moving.total,
-        counts: counting.total,
-        opening: opening.total,
-        adjustments: adjustments.total,
-        "vendor-returns": returns.total,
-        "department-issues": issues.total,
+      const key = ["stock", scope, status, movementType, docStatus, tab, page];
+      await showThenRefresh(key, ask, ([summaryData, stock, moves, opening, adjustments, returns, moving, counting, issues]) => {
+        setSummary(summaryData);
+        setBalances(stock.data);
+        setLedger(moves.data);
+        setDocs({ opening: opening.data, adjustments: adjustments.data, "vendor-returns": returns.data, "department-issues": issues.data });
+        setTransfers(moving.data);
+        setCounts(counting.data);
+        setTotals({
+          stock: stock.total,
+          ledger: moves.total,
+          transfers: moving.total,
+          counts: counting.total,
+          opening: opening.total,
+          adjustments: adjustments.total,
+          "vendor-returns": returns.total,
+          "department-issues": issues.total,
+        });
+        setLoading(false);
       });
     } catch (err: unknown) {
       if (request === latest.current) setError(errorText(err, "Could not load warehouse stock."));
@@ -257,7 +263,7 @@ function Stock() {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [companyId, warehouseId, query, status, movementType, docStatus, tab, page]);
+  }, [companyId, warehouseId, query, status, movementType, docStatus, tab, page, showThenRefresh]);
 
   useEffect(() => {
     if (!canView) return;

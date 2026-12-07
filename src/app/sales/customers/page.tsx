@@ -10,6 +10,7 @@ import Pagination from "@/components/crm/Pagination";
 import { useCloseOnOutsideClick } from "@/components/crm/useCloseOnOutsideClick";
 import { SortTh, useTableSort } from "@/components/crm/sort";
 import { RowMenu } from "@/components/crm/RowMenu";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 /** The columns the customer list can be ordered by. */
 type CustomerSortKey =
@@ -276,11 +277,15 @@ export default function CustomersPage() {
   // Loading
   // --------------------------------------------------
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchCustomers = useCallback(async () => {
     try {
       setLoading(true);
-      const list = await getCustomersApi();
-      setCustomers(list.map(toRow));
+      await showThenRefresh(["customers"], () => getCustomersApi(), (list) => {
+        setCustomers(list.map(toRow));
+        setLoading(false);
+      });
     } catch (error) {
       console.error("Failed to fetch customers:", error);
       setCustomers([]);
@@ -288,7 +293,7 @@ export default function CustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   const handleRefreshCustomers = async () => {
     await fetchCustomers();

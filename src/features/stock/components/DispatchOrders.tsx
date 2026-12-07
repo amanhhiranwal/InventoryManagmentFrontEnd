@@ -31,6 +31,7 @@ import { getMyWarehousesApi, MyWarehouse } from "@/features/locations/api/locati
 import { DispatchPage, getDispatchesApi } from "@/features/stock/api/dispatch.api";
 import { DispatchStatusPill, SELECT, TH, errorText, qty } from "@/features/stock/components/stockUi";
 import { formatDate } from "@/lib/datetime";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 const PAGE_SIZE = 20;
 
@@ -65,26 +66,31 @@ export default function DispatchOrders({ switcher }: { switcher: ReactNode }) {
       .catch((err: unknown) => setError(errorText(err, "Could not load your warehouses.")));
   }, [canView]);
 
+  const showThenRefresh = useShowThenRefresh();
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const answer = await getDispatchesApi({
+      const params = {
         warehouse_id: warehouseId || undefined,
         status: status || undefined,
         search: query || undefined,
         page,
         size: PAGE_SIZE,
+      };
+      await showThenRefresh(["dispatches", params], () => getDispatchesApi(params), (answer) => {
+        setResult(answer);
+        setLoading(false);
       });
-      if (request === latest.current) setResult(answer);
     } catch (err: unknown) {
       if (request === latest.current) setError(errorText(err, "Could not load dispatch orders."));
       throw err;
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [warehouseId, status, query, page]);
+  }, [warehouseId, status, query, page, showThenRefresh]);
 
   useEffect(() => {
     if (!canView) return;

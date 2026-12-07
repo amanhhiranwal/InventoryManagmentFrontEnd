@@ -15,6 +15,7 @@ import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
 import { useAuthStore } from "@/features/auth/store/auth.store";
 import { FiPlus, FiTrash2, FiSliders } from "react-icons/fi";
+import { forgetDropdowns, useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function UnitsPage() {
   const { addToast } = useUIStore();
@@ -33,20 +34,23 @@ export default function UnitsPage() {
   // Form Fields
   const [name, setName] = useState("");
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchUnits = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await api.get("/api/v1/inventory/units");
-      if (res.data?.success) {
-        setUnits(res.data.data || []);
-      }
+      forgetDropdowns();
+      await showThenRefresh(["units"], async () => (await api.get("/api/v1/inventory/units")).data, (answer) => {
+        if (answer?.success) setUnits(answer.data || []);
+        setLoading(false);
+      });
     } catch (err) {
       console.error(err);
       addToast("Failed to fetch units.", "error");
     } finally {
       setLoading(false);
     }
-  }, [addToast]);
+  }, [addToast, showThenRefresh]);
 
   useEffect(() => {
     fetchUnits();

@@ -21,6 +21,7 @@ import Modal from "@/components/ui/Modal";
 import PageHeader from "@/components/ui/PageHeader";
 import { ListPage, PrimaryAction } from "@/components/crm/ListPageShell";
 import Table from "@/components/ui/Table";
+import { useShowThenRefresh } from "@/lib/requestMemory";
 
 export default function CompaniesPage() {
   const { addToast } = useUIStore();
@@ -50,6 +51,7 @@ export default function CompaniesPage() {
     website: "",
     gst_number: "",
     cin_number: "",
+    sales_group: "",
     address_line_1: "",
     address_line_2: "",
     city: "",
@@ -70,12 +72,16 @@ export default function CompaniesPage() {
   const canDeleteCompany = superAdmin;
   const showAddCompany = superAdmin;
 
+  const showThenRefresh = useShowThenRefresh();
+
   const fetchCompanies = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await getCompaniesApi(currentPage, pageSize);
-      setCompanies(data.data);
-      setTotalItems(data.total);
+      await showThenRefresh(["companies", currentPage], () => getCompaniesApi(currentPage, pageSize), (data) => {
+        setCompanies(data.data);
+        setTotalItems(data.total);
+        setLoading(false);
+      });
     } catch (err: unknown) {
       console.error(err);
       const axiosError = err as AxiosError<{ message?: string }>;
@@ -83,7 +89,7 @@ export default function CompaniesPage() {
     } finally {
       setLoading(false);
     }
-  }, [currentPage, addToast]);
+  }, [currentPage, addToast, showThenRefresh]);
 
   useEffect(() => {
     if (canViewCompanies) {
@@ -106,6 +112,7 @@ export default function CompaniesPage() {
       website: company.website || "",
       gst_number: company.gst_number || "",
       cin_number: company.cin_number || "",
+      sales_group: company.sales_group || "",
       address_line_1: company.address_line_1 || "",
       address_line_2: company.address_line_2 || "",
       city: company.city || "",
@@ -254,6 +261,11 @@ export default function CompaniesPage() {
                     <p className="text-xs text-slate-400 mt-0.5 font-mono">
                       Code: <span className="font-semibold text-slate-600 dark:text-slate-300">{company.company_code}</span>
                     </p>
+                    {company.sales_group && (
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        Sales group: <span className="font-semibold text-slate-600 dark:text-slate-300">{company.sales_group}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
               </td>
@@ -401,7 +413,18 @@ export default function CompaniesPage() {
               value={formData.cin_number}
               onChange={(e) => setFormData({ ...formData, cin_number: e.target.value })}
             />
+            <Input
+              label="Sales Group"
+              placeholder="Synergy Global"
+              maxLength={50}
+              value={formData.sales_group || ""}
+              onChange={(e) => setFormData({ ...formData, sales_group: e.target.value })}
+            />
           </div>
+          <p className="-mt-2 text-xs text-slate-500 dark:text-slate-400">
+            Companies with the same sales group see each other&apos;s leads, opportunities, proposals and sales orders.
+            Leave it empty to keep them to this company.
+          </p>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
