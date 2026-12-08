@@ -4270,6 +4270,7 @@ export default function OrdersListPage() {
           <ListActionsMenu
             name="Sales Orders"
             rows={filteredOrders}
+            server={{ path: "/api/v1/exports/sales-orders", permission: "order.export" }}
             columns={ORDER_COLUMNS}
             chart={ORDER_CHART_STAGES.map((stage) => ({
               label: stage,

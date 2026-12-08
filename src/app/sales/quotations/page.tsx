@@ -2829,6 +2829,7 @@ export default function QuotationPage() {
           <ListActionsMenu
             name="Proposals"
             rows={filtered}
+            server={{ path: "/api/v1/exports/proposals", permission: "quotation.export" }}
             columns={quotationColumns}
             chart={[
               { label: "Total", value: stats.total },

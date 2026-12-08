@@ -1533,6 +1533,7 @@ function OpportunitiesPageInner() {
             <ListActionsMenu
               name="Opportunities"
               rows={filtered}
+              server={{ path: "/api/v1/exports/opportunities", permission: "opportunity.export" }}
               columns={OPPORTUNITY_COLUMNS}
               chart={OPPORTUNITY_STAGES.map((stage) => ({
                 label: stage,

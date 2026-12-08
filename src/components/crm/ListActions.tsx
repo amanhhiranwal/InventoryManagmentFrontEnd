@@ -3,6 +3,9 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { FiDownload, FiMoreVertical } from "react-icons/fi";
 
+import { useAuthStore } from "@/features/auth/store/auth.store";
+import { hasPermission } from "@/features/auth/utils/permissions";
+import { downloadFile } from "@/lib/downloadFile";
 import { useUIStore } from "@/lib/store/ui.store";
 
 /**
@@ -115,11 +118,14 @@ export function DropdownButton({
   );
 }
 
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
 export default function ListActionsMenu<Row>({
   name,
   columns,
   rows,
   extra,
+  server,
 }: {
   /** The screen, as it should read in the exported file's name. */
   name: string;
@@ -131,10 +137,18 @@ export default function ListActionsMenu<Row>({
   chart?: ChartBar[];
   /** Anything else this screen puts in the menu, above the two staples. */
   extra?: (close: () => void) => ReactNode;
+  /** Export the whole list as the server writes it (every record this
+      person sees, not the rows on screen), offered only with the
+      permission ticked on Roles & Access; the server checks it again. */
+  server?: { path: string; permission: string };
 }) {
   const { addToast } = useUIStore();
   const [open, setOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
+  const [downloading, setDownloading] = useState(false);
+  // Subscribed so the menu follows who is signed in.
+  useAuthStore((state) => state.user);
+  const mayExport = !server || hasPermission(server.permission);
 
   useEffect(() => {
     const outside = (event: MouseEvent) => {
@@ -149,6 +163,23 @@ export default function ListActionsMenu<Row>({
   }, []);
 
   const close = () => setOpen(false);
+
+  const download = async () => {
+    if (!server) return;
+    setDownloading(true);
+    try {
+      await downloadFile(server.path, `${slug(name)}-${today()}.xlsx`, XLSX);
+      addToast(`${name} exported.`, "success");
+      close();
+    } catch {
+      /* the API client shows why it was refused */
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  // Nothing to offer: no menu rather than an empty one.
+  if (!mayExport && !extra) return null;
 
   return (
     <div ref={holder} className="relative">
@@ -166,20 +197,28 @@ export default function ListActionsMenu<Row>({
         <DropdownMenu>
           {extra?.(close)}
 
-          <DropdownButton
-            icon={<FiDownload size={14} />}
-            disabled={rows.length === 0}
-            onClick={() => {
-              exportRows(name, columns, rows);
-              close();
-              addToast(
-                `${rows.length} ${rows.length === 1 ? "record" : "records"} exported.`,
-                "success",
-              );
-            }}
-          >
-            Export Data
-          </DropdownButton>
+          {server ? (
+            mayExport && (
+              <DropdownButton icon={<FiDownload size={14} />} disabled={downloading} onClick={download}>
+                {downloading ? "Preparing file..." : "Export Data"}
+              </DropdownButton>
+            )
+          ) : (
+            <DropdownButton
+              icon={<FiDownload size={14} />}
+              disabled={rows.length === 0}
+              onClick={() => {
+                exportRows(name, columns, rows);
+                close();
+                addToast(
+                  `${rows.length} ${rows.length === 1 ? "record" : "records"} exported.`,
+                  "success",
+                );
+              }}
+            >
+              Export Data
+            </DropdownButton>
+          )}
         </DropdownMenu>
       )}
     </div>

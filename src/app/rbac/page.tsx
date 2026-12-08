@@ -95,6 +95,18 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
      and not the other. */
   "lead.read": [
     { key: "lead.bulk_upload", title: "Bulk Upload from Excel" },
+    { key: "lead.export", title: "Export Data (download all to Excel)" },
+  ],
+  /* Taking a whole list away is its own trust, apart from seeing it.
+     Checked on the server (routes/export.py). */
+  "opportunity.read": [
+    { key: "opportunity.export", title: "Export Data (download all to Excel)" },
+  ],
+  "quotation.read": [
+    { key: "quotation.export", title: "Export Data (download all to Excel)" },
+  ],
+  "order.read": [
+    { key: "order.export", title: "Export Data (download all to Excel)" },
   ],
   /* Adding a hundred people from HR's sheet is a bigger trust than seeing
      the list. Checked on the server (routes/user.py). */
@@ -134,6 +146,7 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
      the server (sales_order_service.hidden_from_coordinator). */
   "coordination_desk.read": [
     { key: "order.pending_approval.read", title: "View Pending Approvals (read only)" },
+    { key: "order.export", title: "Export Data (download all to Excel)" },
   ],
 };
 

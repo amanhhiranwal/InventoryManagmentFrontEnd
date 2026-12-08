@@ -1942,6 +1942,7 @@ export default function LeadsPage() {
           <ListActionsMenu
             name="Leads"
             rows={filteredLeads}
+            server={{ path: "/api/v1/exports/leads", permission: "lead.export" }}
             columns={LEAD_COLUMNS}
             chart={[
               { label: "Total Leads", value: totalLeads },
