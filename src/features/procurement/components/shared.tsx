@@ -80,6 +80,30 @@ export function ProcStatus({ status, label }: { status?: string | null; label?: 
   return <StatusPill status={key} label={label || humanize(key)} tone={TONE[key] || "neutral"} />;
 }
 
+/** A pre-requisition's standing, as the list's tabs name it. */
+const STAGES: Record<string, { label: string; tone: PillTone }> = {
+  NEW: { label: "New", tone: "blue" },
+  DRAFT: { label: "Draft", tone: "blue" },
+  PENDING: { label: "Pending", tone: "amber" },
+  APPROVED: { label: "Approved", tone: "amber" },
+  ALLOTMENT: { label: "Allotment", tone: "blue" },
+  COMPLETED: { label: "Completed", tone: "green" },
+  REJECTED: { label: "Rejected", tone: "rose" },
+  CANCELLED: { label: "Cancelled", tone: "neutral" },
+};
+
+export function StagePill({ stage }: { stage: string }) {
+  const known = STAGES[stage] || { label: humanize(stage), tone: "neutral" as PillTone };
+  return <StatusPill status={stage} label={known.label} tone={known.tone} />;
+}
+
+/** A purchase requisition's standing, as its list names it. */
+export function PurchasePill({ pr }: { pr: { purchase_stage?: string | null; purchase_status?: string | null } }) {
+  if (pr.purchase_stage === "PENDING") return <StatusPill status="PENDING" label="Approval Pending" tone="rose" />;
+  const rejected = pr.purchase_stage === "DRAFT" && pr.purchase_status === "RETURNED";
+  return <StagePill stage={rejected ? "REJECTED" : pr.purchase_stage || ""} />;
+}
+
 /** Where a PO instalment stands: procurement submit it, accounts approve
     it (or return it) and then mark it paid. */
 const PAYMENT_STATUS: Record<string, { label: string; tone: PillTone }> = {

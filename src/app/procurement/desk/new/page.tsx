@@ -1,11 +1,7 @@
-"use client";
+/** "New Procurement" is Add Purchase Requisition now. */
 
-/** New Procurement: the purchase team raising a requisition straight onto the
- *  desk, with quantities, GST and the vendors to ask. The server refuses
- *  anyone without procurement.manage. */
-
-import ProcurementRequestForm from "@/features/procurement/components/ProcurementRequestForm";
+import { redirect } from "next/navigation";
 
 export default function NewProcurementPage() {
-  return <ProcurementRequestForm />;
+  redirect("/procurement/purchase-requisitions/new");
 }

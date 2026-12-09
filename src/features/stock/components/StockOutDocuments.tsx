@@ -235,7 +235,7 @@ export default function StockOutDocuments({ kind, switcher }: { kind: StockOutKi
                     {kind === "to_departments" ? (
                       <td className="min-w-[200px] px-5 py-4">
                         {row.pr_number && canOpenRequisition && row.requisition_id ? (
-                          <Link href={`/procurement/desk/${row.requisition_id}`} className="font-semibold text-[#233353] hover:underline dark:text-sky-300">
+                          <Link href={`/procurement/requisitions/${row.requisition_id}`} className="font-semibold text-[#233353] hover:underline dark:text-sky-300">
                             {row.pr_number}
                           </Link>
                         ) : (

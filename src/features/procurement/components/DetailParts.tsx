@@ -1,12 +1,13 @@
 "use client";
 
-/* The top of every procurement detail page: where you came from, what the
- * record is, its status, what you can do, and the few figures people open
- * it to see. Plus the track that shows how far a requisition has got. */
+/* The top of every procurement detail page, laid out as the sales order's:
+ * the way back, what the record is, its status and what you can do, then
+ * the few figures people open it to see. Plus the track that shows how far
+ * a requisition has got. */
 
 import Link from "next/link";
 import { ReactNode } from "react";
-import { FiArrowLeft, FiCheck } from "react-icons/fi";
+import { FiCheck, FiChevronLeft } from "react-icons/fi";
 
 import type { Requisition } from "../api/procurement.api";
 
@@ -27,24 +28,24 @@ export function DetailHeader({
   facts?: { label: string; value: ReactNode }[];
 }) {
   return (
-    <header className="rounded-xl bg-white p-5 dark:border dark:border-[#17304a] dark:bg-[#071929]">
-      <Link href={back.href} className="inline-flex items-center gap-1 text-[12px] text-[#777777] hover:text-[#233353] dark:hover:text-white">
-        <FiArrowLeft size={12} /> {back.label}
+    <header>
+      <Link href={back.href} className="mb-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#233353] hover:underline dark:text-slate-300">
+        <FiChevronLeft size={13} /> Back to {back.label}
       </Link>
 
-      <div className="mt-2 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[20px] font-semibold text-slate-900 dark:text-white">{title}</h1>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-[26px] font-medium tracking-tight text-[#141414] [overflow-wrap:anywhere] dark:text-white">{title}</h1>
             {status}
           </div>
           {subtitle && <p className="mt-0.5 text-[13px] text-[#555555] dark:text-slate-300">{subtitle}</p>}
         </div>
-        {actions && <div className="flex flex-wrap gap-2 lg:justify-end">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
       {facts.length > 0 && (
-        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t border-[#f3f3f3] pt-4 sm:grid-cols-3 lg:flex lg:flex-wrap lg:gap-x-10 dark:border-[#17304a]">
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl bg-white p-5 sm:grid-cols-3 lg:flex lg:flex-wrap lg:gap-x-10 dark:border dark:border-[#17304a] dark:bg-[#071929]">
           {facts.map((fact) => (
             <div key={fact.label} className="min-w-0">
               <dt className="text-[11px] text-[#777777] dark:text-slate-400">{fact.label}</dt>

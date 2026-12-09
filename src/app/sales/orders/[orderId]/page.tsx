@@ -18,6 +18,11 @@ import { useUIStore } from "@/lib/store/ui.store";
 import { StatusPill } from "@/components/crm/Pill";
 import { sendSalesOrderForApproval } from "@/features/salesOrders/sendForApproval";
 import ApprovalPanel from "@/features/approvals/components/ApprovalPanel";
+import {
+  FieldRow as Field,
+  ProcessStep,
+  SectionCard as Card,
+} from "@/components/crm/DetailSections";
 import OrderAdvancePanel from "@/features/fulfilment/components/OrderAdvancePanel";
 import { hasPermission } from "@/features/auth/utils/permissions";
 import {
@@ -60,7 +65,6 @@ import SendProformaInvoiceModal from "@/features/proformaInvoices/components/Sen
 import {
   FiChevronLeft,
   FiCalendar,
-  FiCheckCircle,
   FiChevronRight,
   FiClock,
   FiDownload,
@@ -1761,53 +1765,6 @@ function LogActivityForm({
    SMALL PIECES
 ========================================================= */
 
-function Card({
-  icon,
-  title,
-  action,
-  children,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section>
-      <div className="mb-4 flex items-center justify-between gap-3 border-b border-[#f3f3f3] pb-3 dark:border-[#17304a]">
-        <div className="flex items-center gap-2.5">
-          <span className="text-[18px] text-[#474747] dark:text-slate-300">{icon}</span>
-
-          <h3 className="whitespace-nowrap text-[15px] font-medium text-[#474747] dark:text-white">
-            {title}
-          </h3>
-        </div>
-
-        {action}
-      </div>
-
-      {children}
-    </section>
-  );
-}
-
-function Field({ label, value }: { label: string; value?: unknown }) {
-  const text =
-    value === null || value === undefined || value === "" ? "-" : String(value);
-
-  return (
-    <div className="flex items-start">
-      <span className="w-[110px] shrink-0 text-[11px] text-[#777777] dark:text-slate-400">
-        {label}:
-      </span>
-
-      <span className="text-[11px] font-medium text-[#141414] [overflow-wrap:anywhere] dark:text-white">
-        {text}
-      </span>
-    </div>
-  );
-}
-
 function PercentCell({
   value,
   disabled,
@@ -1933,53 +1890,6 @@ function AddressFieldsBlock({
             className={input}
           />
         </div>
-      </div>
-    </div>
-  );
-}
-
-function ProcessStep({
-  state,
-  title,
-  caption,
-  last,
-}: {
-  /** "current" is the step the order is sitting on right now. */
-  state: "done" | "current" | "todo";
-  title: string;
-  caption: string;
-  last?: boolean;
-}) {
-  return (
-    <div className="relative flex gap-3">
-      {!last && (
-        <span className="absolute left-[11px] top-6 h-[calc(100%-8px)] w-px bg-slate-200 dark:bg-[#17304a]" />
-      )}
-
-      <span
-        className={`relative z-10 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-          state === "done"
-            ? "bg-emerald-500 text-white"
-            : state === "current"
-              ? "bg-amber-400 text-white"
-              : "border border-slate-300 bg-white text-slate-300 dark:border-[#17304a] dark:bg-[#071929]"
-        }`}
-      >
-        {state === "done" ? (
-          <FiCheckCircle size={13} />
-        ) : state === "current" ? (
-          <FiClock size={12} />
-        ) : (
-          <FiPlus size={11} />
-        )}
-      </span>
-
-      <div className="pb-1">
-        <p className="text-[11px] font-bold text-slate-800 dark:text-white">
-          {title}
-        </p>
-
-        <p className="mt-0.5 text-[10px] text-slate-500">{caption}</p>
       </div>
     </div>
   );

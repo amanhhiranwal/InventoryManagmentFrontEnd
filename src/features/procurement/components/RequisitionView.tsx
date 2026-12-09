@@ -1,40 +1,104 @@
 "use client";
 
-/* A requisition read-only: its details, lines, documents, approval chain
- * and activity. Shared by the PR detail page and the procurement
- * workspace, which adds its own panels around it.
+/* A requisition read-only: its details and lines. Shared by the PR detail
+ * page and the procurement workspace, which adds its own panels around it.
  *
- * Details are grouped by what they answer, and a field left blank is not
- * shown at all - a grid of dashes made the filled ones hard to find. */
+ * Details are grouped by what they answer, shown as the sales order's
+ * "label: value" lines, and a field left blank is not shown at all - a grid
+ * of dashes made the filled ones hard to find. */
 
 import Link from "next/link";
 import { ReactNode } from "react";
 
-import { AttachmentList } from "@/features/attachments/AttachmentList";
-
 import type { Requisition, RequisitionItem } from "../api/procurement.api";
 import DataList, { Totals, type Column } from "./DataList";
-import { ActivityHistory } from "./ApprovalAndActivity";
-import { Field, Panel, day, money } from "./shared";
+import { Panel, day, money } from "./shared";
 
 type Entry = [label: string, value: ReactNode, wide?: boolean];
 
 const filled = (entries: Entry[]) =>
   entries.filter(([, value]) => value !== null && value !== undefined && value !== "" && value !== "—" && value !== false);
 
-function Group({ title, entries }: { title: string; entries: Entry[] }) {
+function Group({ title, entries }: { title?: string; entries: Entry[] }) {
   const shown = filled(entries);
   if (!shown.length) return null;
   return (
     <div>
-      <h3 className="mb-2.5 text-[12px] font-medium text-[#474747] dark:text-slate-300">{title}</h3>
-      <div className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+      {title && (
+        <p className="mb-4 border-b border-[#f3f3f3] pb-2 text-[13px] font-medium text-[#777777] dark:border-[#17304a] dark:text-slate-400">
+          {title}
+        </p>
+      )}
+      <dl className="grid grid-cols-1 gap-x-10 gap-y-3 md:grid-cols-2">
         {shown.map(([label, value, wide]) => (
-          <div key={label} className={wide ? "sm:col-span-2 lg:col-span-3" : ""}>
-            <Field label={label}>{value}</Field>
+          <div key={label} className={`flex items-start ${wide ? "md:col-span-2" : ""}`}>
+            <dt className="w-[110px] shrink-0 text-[11px] text-[#777777] dark:text-slate-400">{label}:</dt>
+            <dd className="min-w-0 whitespace-pre-line text-[11px] font-medium text-[#141414] [overflow-wrap:anywhere] dark:text-white">
+              {value}
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
+    </div>
+  );
+}
+
+/** What was asked for, grouped; a field left blank is not shown. */
+export function RequisitionDetails({ pr }: { pr: Requisition }) {
+  return (
+    <div className="space-y-6">
+      <Group
+        entries={[
+          ["PR Number", pr.pr_number],
+          ["Raised On", day(pr.pr_date)],
+          ["Purchase Type", pr.purchase_type_label],
+          ["Priority", pr.priority_label],
+          ["Required By", day(pr.required_by)],
+          ["Cost Center", pr.cost_center_code],
+          [
+            "Sales Order",
+            pr.sales_order_id ? (
+              <Link href={`/sales/orders/${pr.sales_order_id}`} className="text-[#233353] hover:underline dark:text-sky-300">
+                {pr.sales_order_number}
+              </Link>
+            ) : null,
+          ],
+          ["Customer", pr.customer_name],
+          ["Project Code", pr.project_code],
+          ["Company", pr.company_name],
+          ["Purpose", pr.purpose, true],
+          ["Special Requirements", pr.special_requirements, true],
+          ["Remarks", pr.remarks, true],
+        ]}
+      />
+      <Group
+        title="Delivery Details"
+        entries={[
+          ["Location", pr.delivery_location],
+          ["Address", pr.delivery_address, true],
+        ]}
+      />
+      <Group
+        title="Requester Details"
+        entries={[
+          ["Requested By", pr.requester_name],
+          ["Employee ID", pr.employee_id],
+          ["Designation", pr.designation],
+          ["Department", pr.department_name],
+          ["Manager", pr.reporting_manager_name],
+        ]}
+      />
+      <Group
+        title="Budget and Vendor"
+        entries={[
+          ["Budget Code", pr.budget_code],
+          ["Project Budget", pr.budget_available != null ? money(pr.budget_available) : null],
+          ["Budgeted", pr.budgeted === true ? "Yes" : pr.budgeted === false ? "No" : null],
+          ["Vendor", pr.preferred_vendor_name],
+          ["Why This Vendor", pr.preferred_vendor_reason, true],
+          ["Alternatives", pr.alternatives_considered, true],
+        ]}
+      />
     </div>
   );
 }
@@ -42,57 +106,7 @@ function Group({ title, entries }: { title: string; entries: Entry[] }) {
 export function RequisitionSummary({ pr }: { pr: Requisition }) {
   return (
     <Panel title="Details">
-      <div className="space-y-5">
-        <Group
-          title="Request"
-          entries={[
-            ["Purpose", pr.purpose, true],
-            ["Purchase type", pr.purchase_type_label],
-            ["Priority", pr.priority.charAt(0) + pr.priority.slice(1).toLowerCase()],
-            ["Required by", day(pr.required_by)],
-            ["Delivery location", pr.delivery_location, true],
-            ["Special requirements", pr.special_requirements, true],
-            ["Remarks", pr.remarks, true],
-          ]}
-        />
-        <Group
-          title="Requester"
-          entries={[
-            ["Requested by", `${pr.requester_name}${pr.employee_id ? ` (${pr.employee_id})` : ""}`],
-            ["Designation", pr.designation],
-            ["Reporting manager", pr.reporting_manager_name],
-            ["Department", pr.department_name],
-            ["Cost center", pr.company_name || pr.cost_center_code],
-            ["Raised on", day(pr.pr_date)],
-          ]}
-        />
-        <Group
-          title="Linked to"
-          entries={[
-            [
-              "Sales order",
-              pr.sales_order_id ? (
-                <Link href={`/sales/orders/${pr.sales_order_id}`} className="font-semibold text-[#233353] hover:underline dark:text-sky-300">
-                  {pr.sales_order_number}
-                </Link>
-              ) : null,
-            ],
-            ["Customer", pr.customer_name],
-            ["Project code", pr.project_code],
-          ]}
-        />
-        <Group
-          title="Budget and vendor"
-          entries={[
-            ["Project / budget code", pr.budget_code],
-            ["Project budget", pr.budget_available != null ? money(pr.budget_available) : null],
-            ["Budgeted", pr.budgeted === true ? "Yes" : pr.budgeted === false ? "No" : null],
-            ["Preferred vendor", pr.preferred_vendor_name],
-            ["Why this vendor", pr.preferred_vendor_reason, true],
-            ["Alternatives considered", pr.alternatives_considered, true],
-          ]}
-        />
-      </div>
+      <RequisitionDetails pr={pr} />
     </Panel>
   );
 }
@@ -171,25 +185,5 @@ export function RequisitionLines({
         footer={priced ? <Totals rows={[{ label: "Estimated total", value: money(pr.estimated_total, pr.currency), strong: true }]} /> : undefined}
       />
     </Panel>
-  );
-}
-
-/** The side column: documents and the activity history. The approval
- *  itself is the banner at the top of the page. */
-export function RequisitionSide({
-  pr,
-  onLog,
-}: {
-  pr: Requisition;
-  onLog?: (activity: string, remarks: string) => Promise<boolean>;
-}) {
-  return (
-    <>
-      <Panel title="Documents">
-        <AttachmentList files={pr.attachments || []} empty="Nothing attached." />
-      </Panel>
-
-      <ActivityHistory rows={pr.activity} onLog={onLog} />
-    </>
   );
 }

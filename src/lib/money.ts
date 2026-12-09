@@ -29,3 +29,15 @@ export function formatAmount(value?: number | null): string {
 
   return Math.round(amount).toLocaleString("en-IN");
 }
+
+/** "₹4.82 Cr", "₹14.36 L": a headline figure. */
+export function formatCompactRupees(value?: number | null): string {
+  const amount = Number(value);
+
+  if (!Number.isFinite(amount)) return "₹0";
+
+  if (Math.abs(amount) >= 1e7) return `₹${(amount / 1e7).toFixed(2)} Cr`;
+  if (Math.abs(amount) >= 1e5) return `₹${(amount / 1e5).toFixed(2)} L`;
+
+  return formatRupees(amount);
+}

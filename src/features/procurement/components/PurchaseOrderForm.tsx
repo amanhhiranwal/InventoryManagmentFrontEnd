@@ -8,7 +8,7 @@
  * Needs purchase_order.manage and procurement.manage; the server checks. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FiBox, FiCreditCard, FiFileText, FiMapPin, FiPlus, FiTrash2 } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
@@ -38,6 +38,7 @@ import {
   type Vendor,
 } from "../api/procurement.api";
 import PaymentTermsFields, { EMPTY_TERMS, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
+import { PurchaseTypeFields } from "./RequestFields";
 import { ErrorState, Loading, money } from "./shared";
 
 const LABEL = "mb-1.5 block";
@@ -125,6 +126,7 @@ export default function PurchaseOrderForm() {
     company_id: "",
     vendor_id: "",
     purchase_type: "STOCK",
+    purchase_type_other: "",
     department_id: "",
     expected_delivery: "",
     vendor_reference: "",
@@ -187,6 +189,15 @@ export default function PurchaseOrderForm() {
       });
   }, [company]);
 
+  /* A requisition says where its goods are to go: that is the Ship To,
+     over the company's own warehouse (this runs after the effect above). */
+  const requested = prefill?.delivery_address
+    ? [prefill.delivery_location, prefill.delivery_address].filter(Boolean).join("\n")
+    : "";
+  useEffect(() => {
+    if (requested) setAddress((a) => ({ ...a, warehouse_id: "", ship_to: requested }));
+  }, [requested, company]);
+
   /* The vendor brings their address, GSTIN and usual terms. */
   useEffect(() => {
     if (!header.vendor_id) {
@@ -248,6 +259,7 @@ export default function PurchaseOrderForm() {
           company_id: pr.company_id || h.company_id,
           department_id: pr.department_id ? String(pr.department_id) : h.department_id,
           purchase_type: pr.purchase_type && pr.purchase_type !== "SALES_ORDER" ? pr.purchase_type : h.purchase_type,
+          purchase_type_other: pr.purchase_type_other || "",
           expected_delivery: pr.required_by && pr.required_by >= toDateInput(new Date()) ? pr.required_by : h.expected_delivery,
           purpose: pr.purpose || h.purpose,
           vendor_id: h.vendor_id || (pr.preferred_vendor_id ? String(pr.preferred_vendor_id) : ""),
@@ -270,6 +282,16 @@ export default function PurchaseOrderForm() {
       .catch(() => addToast("Could not load that requisition. Try again.", "error"))
       .finally(() => setPrefilling(false));
   };
+
+  /* "Create PO" on a purchase requisition opens the form already filled
+     from it: once, when the lists have loaded. */
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!meta || opened.current) return;
+    opened.current = true;
+    const id = new URLSearchParams(window.location.search).get("requisition");
+    if (id) chooseRequisition(id);
+  });
 
   /* An expired quotation's prices are a starting point for the new ones. */
   const chooseVendor = (id: string) => {
@@ -316,6 +338,7 @@ export default function PurchaseOrderForm() {
 
   const problem = (): string | null => {
     if (!header.company_id) return "Choose the company this PO is for.";
+    if (!prefill && header.purchase_type === "OTHER" && !header.purchase_type_other.trim()) return "Specify the purchase type.";
     if (!header.vendor_id) return "Choose the vendor.";
     if (!header.expected_delivery) return "Enter the expected delivery date.";
     if (header.expected_delivery < today) return "The expected delivery date cannot be in the past.";
@@ -469,20 +492,17 @@ export default function PurchaseOrderForm() {
                     options={vendors.map((v) => ({ id: String(v.id), name: v.name, hint: v.vendor_code, keywords: v.vendor_code }))}
                   />
                 </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-type">Purchase Type *</label>
-                  <select
-                    id="po-type"
-                    className={FIELD}
-                    value={header.purchase_type}
-                    disabled={Boolean(prefill)}
-                    onChange={(e) => set("purchase_type", e.target.value)}
-                  >
-                    {purchaseTypes.map((o) => (
-                      <option key={o.value} value={o.value}>{o.label}</option>
-                    ))}
-                  </select>
-                </div>
+                <PurchaseTypeFields
+                  idPrefix="po"
+                  types={purchaseTypes}
+                  value={header.purchase_type}
+                  other={header.purchase_type_other}
+                  disabled={Boolean(prefill)}
+                  onChange={(type) => set("purchase_type", type)}
+                  onOtherChange={(text) => set("purchase_type_other", text)}
+                  fieldClass={FIELD}
+                  labelClass={LABEL}
+                />
                 <div>
                   <label className={LABEL} htmlFor="po-dept">Department{prMeta.departments.length ? " *" : ""}</label>
                   <select
@@ -680,7 +700,7 @@ export default function PurchaseOrderForm() {
                         )}
                         {fromPr && line.max_quantity !== null && (
                           <span className="text-[11px] text-[#777777] dark:text-slate-400">
-                            Requisition asks for {line.max_quantity} {line.uom}
+                            {line.max_quantity} {line.uom} still to order
                           </span>
                         )}
                         {fixed && !quoted && (

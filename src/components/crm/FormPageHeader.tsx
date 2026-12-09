@@ -14,12 +14,16 @@ export default function FormPageHeader({
   title,
   parentLabel,
   currentLabel = "New",
+  after,
   badge = "Draft",
   actions,
 }: {
+  /** Status pills after the title, where one badge is not enough. */
+  after?: ReactNode;
   title: string;
-  /** First breadcrumb crumb, e.g. "Sales Order". */
-  parentLabel: string;
+  /** First breadcrumb crumb, e.g. "Sales Order"; a link where it goes
+      somewhere. */
+  parentLabel: ReactNode;
   currentLabel?: string;
   /** Pass an empty string to hide the badge. */
   badge?: string;
@@ -100,6 +104,7 @@ export default function FormPageHeader({
               {badge}
             </span>
           )}
+          {after}
         </div>
 
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-[#777777]">

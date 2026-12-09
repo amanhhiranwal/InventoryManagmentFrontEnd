@@ -1,136 +1,145 @@
 "use client";
 
-/* The parts of a requisition's request section both forms share - the
- * employee's New Requisition and the desk's New Procurement - so a fix to
- * either lands once: the sales order picker and the cost centre, which is
- * the company the purchase is for.
+/* The customer and sales order of a "Customer Sales Order Requirement", on
+ * Add Purchase Requisition.
  *
- * The picker searches the orders the server lets this person see (the
- * sales chart only, scoped by the reporting line) as they type. */
+ * Both are searchable lists from the server: the customers who have placed
+ * orders this person may see, and those orders (one customer's once chosen).
+ * Picking an order hands back its products, which fill the form's items. */
 
 import { useEffect, useState } from "react";
 
-import { salesOrderOptionsApi, type CompanyOption } from "../api/procurement.api";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 
-type Order = { id: number; order_number: string; customer_name: string };
+import {
+  salesCustomerOptionsApi,
+  salesOrderOptionsApi,
+  type SalesOrderOption,
+} from "../api/procurement.api";
 
-/** The chosen company while it is still one of theirs, or the only one
- * there is to choose. A draft keeps its company even after it leaves the
- * person's profile; that one has to be chosen again. */
-export const companyValue = (chosen: string, companies: CompanyOption[]) =>
-  chosen && companies.some((c) => c.id === chosen)
-    ? chosen
-    : companies.length === 1
-      ? companies[0].id
-      : "";
+/** The server's answer for what is typed, a moment after typing stops.
+ *  ``null`` while it has not answered, or has failed. */
+function useOptions<T>(load: () => Promise<T[]>, deps: unknown[]) {
+  const [rows, setRows] = useState<T[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-/** Cost Center: the companies on the person's profile. */
-export function CompanyField({
-  id,
-  value,
-  companies,
-  onChange,
-  fieldClass,
-  labelClass,
-}: {
-  id: string;
-  value: string;
-  companies: CompanyOption[];
-  onChange: (companyId: string) => void;
-  fieldClass: string;
-  labelClass: string;
-}) {
-  return (
-    <div>
-      <label className={labelClass} htmlFor={id}>Cost Center{companies.length ? " *" : ""}</label>
-      <select id={id} className={fieldClass} value={companyValue(value, companies)} onChange={(e) => onChange(e.target.value)}>
-        {companies.length !== 1 && (
-          <option value="">{companies.length ? "Select company" : "No company on your profile"}</option>
-        )}
-        {companies.map((c) => (
-          <option key={c.id} value={c.id}>{c.name}</option>
-        ))}
-      </select>
-    </div>
-  );
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(() => {
+      load()
+        .then((answer) => {
+          if (!current) return;
+          setRows(answer);
+          setFailed(false);
+        })
+        .catch(() => {
+          if (!current) return;
+          setRows(null);
+          setFailed(true);
+        });
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+    // The caller says what the answer depends on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+
+  return { rows, failed };
 }
+
+const emptyText = (rows: unknown[] | null, failed: boolean, nothing: string) =>
+  failed ? "Could not be loaded. Close and try again." : rows === null ? "Searching..." : nothing;
 
 export default function SalesOrderFields({
   idPrefix,
   value,
   customer,
   current,
-  onChange,
+  onPick,
+  onCustomer,
   fieldClass,
   labelClass,
 }: {
   idPrefix: string;
   /** The chosen order's id, as a string ("" for none). */
   value: string;
-  customer?: string;
+  customer: string;
   /** The order already on a saved requisition, kept selectable. */
   current?: { id: number; number?: string | null } | null;
-  onChange: (orderId: string, customerName: string | null) => void;
+  /** An order was picked: its id, customer and products. */
+  onPick: (order: SalesOrderOption) => void;
+  /** A customer was picked (or cleared) without an order. */
+  onCustomer: (name: string) => void;
   fieldClass: string;
   labelClass: string;
 }) {
-  const [search, setSearch] = useState(current?.number || "");
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [failed, setFailed] = useState(false);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [orderSearch, setOrderSearch] = useState("");
+  const [picked, setPicked] = useState<SalesOrderOption | null>(null);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      salesOrderOptionsApi(search.trim())
-        .then((rows) => {
-          setOrders(rows);
-          setFailed(false);
-        })
-        .catch(() => {
-          setOrders([]);
-          setFailed(true);
-        });
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [search]);
+  const customers = useOptions(() => salesCustomerOptionsApi(customerSearch.trim()), [customerSearch]);
+  const orders = useOptions(
+    () => salesOrderOptionsApi(orderSearch.trim(), customer || undefined),
+    [orderSearch, customer],
+  );
+
+  const orderOptions = (orders.rows || []).map((o) => ({
+    id: String(o.id),
+    name: o.order_number,
+    hint: `${o.customer_name}, ${o.lines.length} item${o.lines.length === 1 ? "" : "s"}`,
+  }));
+  /* The chosen order stays named when a search no longer returns it. */
+  if (value && !orderOptions.some((o) => o.id === value)) {
+    const number = picked && String(picked.id) === value ? picked.order_number : current?.number;
+    if (number) orderOptions.unshift({ id: value, name: number, hint: customer });
+  }
+
+  const customerOptions = (customers.rows || []).map((c) => ({
+    id: c.name,
+    name: c.name,
+    hint: `${c.orders} order${c.orders === 1 ? "" : "s"}`,
+  }));
+  if (customer && !customerOptions.some((c) => c.id === customer)) {
+    customerOptions.unshift({ id: customer, name: customer, hint: "" });
+  }
+
+  const trigger = `${fieldClass} h-[39px] border-[#d1d1d1] text-[13px] text-[#141414] dark:border-[#17304a] dark:text-white`;
 
   return (
     <>
       <div>
-        <label className={labelClass} htmlFor={`${idPrefix}-so-search`}>Find Sales Order *</label>
-        <input
-          id={`${idPrefix}-so-search`}
-          className={fieldClass}
-          placeholder="Order number or customer"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+        <label className={labelClass} htmlFor={`${idPrefix}-customer`}>Customer</label>
+        <SearchableSelect
+          id={`${idPrefix}-customer`}
+          value={customer}
+          onChange={onCustomer}
+          onSearch={setCustomerSearch}
+          options={customerOptions}
+          placeholder="Select customer"
+          emptyLabel={emptyText(customers.rows, customers.failed, "No customer with an order by that name.")}
+          buttonClassName={trigger}
         />
       </div>
       <div>
         <label className={labelClass} htmlFor={`${idPrefix}-so`}>Sales Order *</label>
-        <select
+        <SearchableSelect
           id={`${idPrefix}-so`}
-          className={fieldClass}
           value={value}
-          onChange={(e) => {
-            const order = orders.find((o) => String(o.id) === e.target.value);
-            onChange(e.target.value, order ? order.customer_name : null);
+          onChange={(id) => {
+            const order = orders.rows?.find((o) => String(o.id) === id);
+            if (!order) return;
+            setPicked(order);
+            onPick(order);
           }}
-        >
-          <option value="">{failed ? "Orders could not be loaded" : orders.length ? "Select order" : "No orders found"}</option>
-          {current?.id && !orders.some((o) => o.id === current.id) && (
-            <option value={current.id}>{current.number}</option>
-          )}
-          {orders.map((o) => (
-            <option key={o.id} value={o.id}>{o.order_number}: {o.customer_name}</option>
-          ))}
-        </select>
+          onSearch={setOrderSearch}
+          options={orderOptions}
+          placeholder="Select sales order"
+          emptyLabel={emptyText(orders.rows, orders.failed, "No sales order matches.")}
+          buttonClassName={trigger}
+        />
       </div>
-      {customer !== undefined && (
-        <div>
-          <label className={labelClass} htmlFor={`${idPrefix}-customer`}>Customer</label>
-          <input id={`${idPrefix}-customer`} className={fieldClass} value={customer} readOnly />
-        </div>
-      )}
     </>
   );
 }

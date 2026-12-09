@@ -315,7 +315,7 @@ export default function Sidebar() {
 
                     {/* Submenu Branch */}
                     {isOpen && (!isSidebarCollapsed || isSidebarOpen) && (
-                      <div className="ml-[25px] pl-2 border-l border-slate-300 dark:border-slate-700/80 my-1 space-y-0.5">
+                      <div className="ml-[25px] pl-1.5 border-l border-slate-300 dark:border-slate-700/80 my-1 space-y-0.5">
                         {menu.children!.map((child) => {
                           const ChildIcon = resolveIconComponent(child.icon);
                           const isActive = child.path ? pathname === child.path : false;
@@ -332,7 +332,7 @@ export default function Sidebar() {
                               <Link
                                 href={child.path || "#"}
                                 className={`
-                                  flex items-center gap-2 py-1.5 px-2 text-[13px] transition-colors
+                                  flex items-center gap-1.5 py-1.5 px-1.5 text-[12.5px] transition-colors
                                   ${
                                     isActive
                                       ? "rounded-l-lg bg-[#e8edf2] dark:bg-[#0c2136] text-[#16294a] dark:text-sky-300 font-bold"

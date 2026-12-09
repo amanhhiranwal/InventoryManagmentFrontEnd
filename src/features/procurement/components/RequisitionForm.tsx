@@ -1,22 +1,20 @@
 "use client";
 
-/* The purchase requisition form, for a new PR and for editing a draft or
- * a returned one. The requester says what is needed, how many and by
- * when - not the price: procurement prices it from vendors' quotations,
- * and the amount-based approval runs on the purchase order. A PR only
- * needs the requester's reporting manager to confirm the need.
- *
- * The procurement desk's New Procurement is its own form
- * (ProcurementRequestForm): it carries the buying details. */
+/* The Pre-Requisition form (the design's "User Pre-Requisition" flow), for
+ * a new request and for editing a draft or a sent-back one: who is asking,
+ * by when, which company pays, the requisition type (and project), the
+ * products and the priority. No prices or delivery address - procurement
+ * settles those on the purchase requisition. Send For Approval goes to the
+ * reporting manager. */
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { FiBox, FiFileText, FiPlus, FiTrash2, FiUser } from "react-icons/fi";
+import { FiBox, FiInfo, FiPlus, FiStar, FiTrash2 } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
-import type { StoredAttachment } from "@/features/attachments/attachments.api";
-import { toDateInput } from "@/lib/datetime";
+import { readActiveCompany } from "@/lib/activeCompany";
+import { formatDate, toDateInput } from "@/lib/datetime";
 import { useUIStore } from "@/lib/store/ui.store";
 
 import {
@@ -24,68 +22,27 @@ import {
   getRequisitionMetaApi,
   updateRequisitionApi,
   type Requisition,
-  type RequisitionItem,
   type RequisitionMeta,
 } from "../api/procurement.api";
-import SalesOrderFields, { CompanyField, companyValue } from "./SalesOrderFields";
-import { AttachmentsField, ErrorState, Field, initials, Loading } from "./shared";
+import ProductInput from "./ProductInput";
+import { CELL, Info, PriorityChips, QtyStepper } from "./RequestFields";
+import { ErrorState, Loading, money } from "./shared";
 
-const blankLine = (): RequisitionItem => ({
-  product_name: "",
-  sku: "",
-  brand: "",
-  model: "",
-  specification: "",
-  uom: "Nos",
-  quantity: "",
-  required_date: "",
-  remarks: "",
-});
-
-/** "" stays empty rather than becoming 0. */
-const num = (value: unknown) => (value === "" || value === null || value === undefined ? null : Number(value));
-
-
-type Header = {
-  purchase_type: string;
-  priority: string;
-  required_by: string;
-  department_id: string;
-  company_id: string;
-  sales_order_id: string;
-  customer_name: string;
-  project_code: string;
-  linked_record: string;
-  delivery_location: string;
-  purpose: string;
-  remarks: string;
-  special_requirements: string;
+type Line = {
+  product_name: string;
+  sku: string;
+  category: string;
+  specification: string;
+  uom: string;
+  quantity: string;
 };
 
-const fromRequisition = (pr?: Requisition | null): Header => ({
-  purchase_type: pr?.purchase_type || "STOCK",
-  priority: pr?.priority || "NORMAL",
-  required_by: toDateInput(pr?.required_by) || "",
-  department_id: pr?.department_id ? String(pr.department_id) : "",
-  company_id: pr?.company_id || "",
-  sales_order_id: pr?.sales_order_id ? String(pr.sales_order_id) : "",
-  customer_name: pr?.customer_name || "",
-  project_code: pr?.project_code || "",
-  linked_record: pr?.linked_record || "",
-  delivery_location: pr?.delivery_location || "",
-  purpose: pr?.purpose || "",
-  remarks: pr?.remarks || "",
-  special_requirements: pr?.special_requirements || "",
-});
+const blankLine = (): Line => ({ product_name: "", sku: "", category: "", specification: "", uom: "Nos", quantity: "" });
 
 const LABEL = "mb-1.5 block";
 const FIELD = "w-full rounded-lg border bg-white px-3 outline-none focus:border-[#233353] dark:bg-[#071929]";
-const AREA = "w-full rounded-lg border px-3 py-2 outline-none focus:border-[#233353]";
-/** Item, qty, unit, remove - one row from tablet width up. */
-const LINE_GRID = "md:grid-cols-[minmax(0,1fr)_96px_96px_32px]";
-const LINE_LABEL = "mb-1 block text-[11px] text-[#777777] dark:text-slate-400";
-const CELL =
-  "field-compact w-full rounded-md border border-[#d1d1d1] bg-white px-2 py-1.5 text-[12px] outline-none focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+/** S.No, product, specification, category, quantity, remove. */
+const LINE_GRID = "md:grid-cols-[40px_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_112px_32px]";
 
 export default function RequisitionForm({ existing }: { existing?: Requisition | null }) {
   const router = useRouter();
@@ -93,81 +50,106 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
 
   const [meta, setMeta] = useState<RequisitionMeta | null>(null);
   const [metaError, setMetaError] = useState<string | null>(null);
-
-  const [header, setHeader] = useState<Header>(() => fromRequisition(existing));
-  /* Which lines have their details open, by position; unset follows
-     whether the line already has any. */
-  const [details, setDetails] = useState<boolean[]>([]);
-  const [lines, setLines] = useState<RequisitionItem[]>(() =>
+  const [header, setHeader] = useState(() => ({
+    required_by: toDateInput(existing?.required_by) || "",
+    company_id: existing?.company_id || "",
+    purchase_type: existing?.purchase_type || "",
+    project_id: existing?.project_id ? String(existing.project_id) : "",
+    department_id: existing?.department_id ? String(existing.department_id) : "",
+    // "Urgent" is no longer offered; it was folded into High.
+    priority: existing?.priority === "URGENT" ? "HIGH" : existing?.priority || "NORMAL",
+  }));
+  const [lines, setLines] = useState<Line[]>(() =>
     existing?.items?.length
       ? existing.items.map((item) => ({
-          ...item,
+          product_name: item.product_name,
+          sku: item.sku || "",
+          category: item.category || "",
+          specification: item.specification || "",
+          uom: item.uom || "Nos",
           quantity: String(item.quantity ?? ""),
-          required_date: toDateInput(item.required_date) || "",
         }))
       : [blankLine()],
   );
-  const [files, setFiles] = useState<StoredAttachment[]>(existing?.attachments || []);
   const [saving, setSaving] = useState<"draft" | "submit" | null>(null);
-
-  const editing = Boolean(existing);
 
   const loadMeta = useCallback(() => {
     setMetaError(null);
     getRequisitionMetaApi()
       .then((answer) => {
         setMeta(answer);
-        if (!editing) {
-          setHeader((current) => ({
-            ...current,
-            department_id: current.department_id || (answer.me.department_id ? String(answer.me.department_id) : ""),
-          }));
-        }
+        // The company picked at the top, or their only one.
+        const picked = readActiveCompany(answer.me.id)?.id;
+        const company =
+          answer.companies.find((c) => c.id === picked)?.id ||
+          (answer.companies.length === 1 ? answer.companies[0].id : "");
+        setHeader((current) => ({
+          ...current,
+          company_id: current.company_id || company,
+          department_id: answer.me.department_id ? String(answer.me.department_id) : current.department_id,
+        }));
       })
-      .catch(() => setMetaError("Could not load the requisition form. Check your connection and try again."));
-  }, [editing]);
+      .catch(() => setMetaError("Could not load the form. Check your connection and try again."));
+  }, []);
 
   useEffect(() => {
     loadMeta();
   }, [loadMeta]);
 
-
-  const set = <K extends keyof Header>(key: K, value: Header[K]) =>
-    setHeader((current) => ({ ...current, [key]: value }));
-
-  const setLine = (index: number, patch: Partial<RequisitionItem>) =>
+  const set = (key: keyof typeof header, value: string) => setHeader((c) => ({ ...c, [key]: value }));
+  const setLine = (index: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
 
-  const today = toDateInput(new Date());
+  if (metaError) return <ErrorState text={metaError} onRetry={loadMeta} />;
+  if (!meta) return <Loading text="Loading the form..." />;
 
-  const payload = (submit: boolean) => ({
-    ...header,
-    department_id: num(header.department_id),
-    company_id: companyValue(header.company_id, meta?.companies || []) || null,
-    sales_order_id: header.purchase_type === "SALES_ORDER" ? num(header.sales_order_id) : null,
-    attachments: files,
-    items: lines.map((line) => ({
-      ...line,
-      quantity: num(line.quantity),
-      required_date: line.required_date || null,
-    })),
-    submit,
-  });
+  const today = toDateInput(new Date());
+  const type = meta.pre_requisition_types.some((t) => t.value === header.purchase_type) ? header.purchase_type : "";
+  const projects = meta.projects.filter((p) => !p.company_id || p.company_id === header.company_id);
+  const project = projects.find((p) => String(p.id) === header.project_id);
+  const department = meta.departments.find((d) => String(d.id) === header.department_id);
+  const totalQuantity = lines.reduce((sum, line) => sum + (Number(line.quantity) || 0), 0);
+
+  /* The quick checks, so a missing field is caught before the round trip.
+     The server repeats every one of them. */
+  const problem = (): string | null => {
+    if (!header.required_by) return "Enter the required by date.";
+    if (header.required_by < today) return "Required by date cannot be before today.";
+    if (meta.companies.length && !header.company_id) return "Select the company cost.";
+    if (!type) return "Select the requisition type.";
+    if (type === "PROJECT" && !project) return "Select the project.";
+    if (meta.departments.length && !header.department_id) return "Select the department.";
+    const used = lines.filter((line) => line.product_name.trim());
+    if (!used.length) return "Add at least one product.";
+    if (used.some((line) => !(Number(line.quantity) > 0))) return "Every product needs a quantity.";
+    return null;
+  };
 
   const save = async (submit: boolean) => {
-    if (submit) {
-      /* The quick checks, so a missing field is caught before the round
-         trip. The server repeats every one of them. */
-      if (!lines.some((line) => line.product_name.trim())) return addToast("Add at least one item.", "error");
-      if (header.required_by && header.required_by < today)
-        return addToast("Required by date cannot be before today.", "error");
-    }
+    // A draft may be saved half-filled; sending needs everything.
+    const issue = submit ? problem() : null;
+    if (issue) return addToast(issue, "error");
+    const body = {
+      required_by: header.required_by,
+      company_id: header.company_id || null,
+      purchase_type: type,
+      project_id: type === "PROJECT" && project ? project.id : null,
+      department_id: header.department_id ? Number(header.department_id) : null,
+      priority: header.priority,
+      // Kept as they were: older drafts may carry them.
+      purpose: existing?.purpose || "",
+      remarks: existing?.remarks || "",
+      special_requirements: existing?.special_requirements || "",
+      attachments: existing?.attachments || [],
+      items: lines
+        .filter((line) => line.product_name.trim() || line.quantity)
+        .map((line) => ({ ...line, quantity: line.quantity === "" ? null : Number(line.quantity) })),
+      submit,
+    };
 
     setSaving(submit ? "submit" : "draft");
     try {
-      const answer = existing
-        ? await updateRequisitionApi(existing.id, payload(submit))
-        : await createRequisitionApi(payload(submit));
+      const answer = existing ? await updateRequisitionApi(existing.id, body) : await createRequisitionApi(body);
       addToast(answer.message || "Saved.", "success");
       router.push(`/procurement/requisitions/${answer.data.id}`);
     } catch {
@@ -178,16 +160,13 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
     }
   };
 
-  if (metaError) return <ErrorState text={metaError} onRetry={loadMeta} />;
-  if (!meta) return <Loading text="Loading the requisition form..." />;
-
   return (
     <div className="space-y-5 pb-8">
       <FormPageHeader
-        title={existing ? `Edit ${existing.pr_number}` : "New Purchase Requisition"}
-        parentLabel="My Requisitions"
+        title="Pre-Requisition Form"
+        parentLabel="Create Pre-Requisition"
         currentLabel={existing ? existing.pr_number : "New"}
-        badge={existing?.status === "RETURNED" ? "Returned" : "Draft"}
+        badge={existing?.status === "RETURNED" ? "Rejected" : "Draft"}
         actions={
           <>
             <CancelButton onClick={() => router.push(existing ? `/procurement/requisitions/${existing.id}` : "/procurement/requisitions")} />
@@ -195,246 +174,186 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
               {saving === "draft" ? "Saving..." : "Save as Draft"}
             </DraftButton>
             <SubmitButton withIcon onClick={() => save(true)} disabled={saving !== null}>
-              {saving === "submit" ? "Submitting..." : existing?.status === "RETURNED" ? "Resubmit" : "Submit for Approval"}
+              {saving === "submit" ? "Sending..." : "Send For Approval"}
             </SubmitButton>
           </>
         }
       />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <FormCard>
-          <FormSectionBlock first icon={<FiUser />} title="Requester">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Requested By">{existing?.requester_name || meta.me.name}</Field>
-              <Field label="Employee ID">{existing?.employee_id || meta.me.employee_id}</Field>
-              <Field label="Designation">{existing?.designation || meta.me.designation}</Field>
-              <Field label="Reporting Manager">
-                {existing?.reporting_manager_name || meta.me.reporting_manager_name || "Not set — a super admin will approve"}
-              </Field>
+          <FormSectionBlock first icon={<FiInfo />} title="Requester Information">
+            <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+              <dl className="space-y-3">
+                <Info label="Procurement Request ID">{existing ? `#${existing.pr_number}` : "Given on saving"}</Info>
+                <Info label="Employee ID">{existing?.employee_id || meta.me.employee_id}</Info>
+                <Info label="Requester Name">{existing?.requester_name || meta.me.name}</Info>
+              </dl>
+              <dl className="space-y-3">
+                <Info label="Raised Date">{formatDate(existing?.pr_date || new Date().toISOString())}</Info>
+                <Info label="Location">{meta.me.location}</Info>
+                <Info label="Department">
+                  {meta.me.department_id || !meta.departments.length ? (
+                    meta.me.department_name
+                  ) : (
+                    <select
+                      aria-label="Department"
+                      className={`${CELL} max-w-[220px]`}
+                      value={header.department_id}
+                      onChange={(e) => set("department_id", e.target.value)}
+                    >
+                      <option value="">Select department</option>
+                      {meta.departments.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </Info>
+                <Info label="Cost Center">{department ? department.code || department.name : ""}</Info>
+              </dl>
             </div>
-          </FormSectionBlock>
 
-          <FormSectionBlock icon={<FiFileText />} title="Requisition Details">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
               <div>
-                <label className={LABEL} htmlFor="pr-type">Purchase Type *</label>
-                <select id="pr-type" className={FIELD} value={header.purchase_type} onChange={(e) => set("purchase_type", e.target.value)}>
-                  {meta.purchase_types.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={LABEL} htmlFor="pr-priority">Priority *</label>
-                <select id="pr-priority" className={FIELD} value={header.priority} onChange={(e) => set("priority", e.target.value)}>
-                  {meta.priorities.map((p) => (
-                    <option key={p} value={p}>{p.charAt(0) + p.slice(1).toLowerCase()}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className={LABEL} htmlFor="pr-required">Required By *</label>
+                <label className={LABEL} htmlFor="pr-required">Required by Date *</label>
                 <input id="pr-required" type="date" min={today} className={FIELD} value={header.required_by} onChange={(e) => set("required_by", e.target.value)} />
               </div>
-
               <div>
-                <label className={LABEL} htmlFor="pr-dept">Department{meta.departments.length ? " *" : ""}</label>
+                <label className={LABEL} htmlFor="pr-company">Company Cost *</label>
                 <select
-                  id="pr-dept"
+                  id="pr-company"
                   className={FIELD}
-                  value={header.department_id}
-                  onChange={(e) => set("department_id", e.target.value)}
+                  value={header.company_id}
+                  onChange={(e) => setHeader((c) => ({ ...c, company_id: e.target.value, project_id: "" }))}
                 >
-                  <option value="">{meta.departments.length ? "Select department" : "No departments set up"}</option>
-                  {meta.departments.map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
+                  <option value="">{meta.companies.length ? "Select here" : "No company on your profile"}</option>
+                  {meta.companies.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
                   ))}
                 </select>
               </div>
-              <CompanyField
-                id="pr-cc"
-                value={header.company_id}
-                companies={meta.companies}
-                onChange={(id) => set("company_id", id)}
-                fieldClass={FIELD}
-                labelClass={LABEL}
-              />
               <div>
-                <label className={LABEL} htmlFor="pr-project">Project Code</label>
-                <input id="pr-project" className={FIELD} value={header.project_code} onChange={(e) => set("project_code", e.target.value)} />
+                <label className={LABEL} htmlFor="pr-type">Requisition Type *</label>
+                <select id="pr-type" className={FIELD} value={type} onChange={(e) => set("purchase_type", e.target.value)}>
+                  <option value="">Select here</option>
+                  {meta.pre_requisition_types.map((t) => (
+                    <option key={t.value} value={t.value}>{t.label}</option>
+                  ))}
+                </select>
               </div>
-
-              {header.purchase_type === "SALES_ORDER" && (
-                <SalesOrderFields
-                  idPrefix="pr"
-                  value={header.sales_order_id}
-                  customer={header.customer_name}
-                  current={existing?.sales_order_id ? { id: existing.sales_order_id, number: existing.sales_order_number } : null}
-                  onChange={(orderId, customerName) =>
-                    setHeader((c) => ({ ...c, sales_order_id: orderId, customer_name: customerName || c.customer_name }))
-                  }
-                  fieldClass={FIELD}
-                  labelClass={LABEL}
-                />
+              {type === "PROJECT" && (
+                <div className="md:col-span-2">
+                  <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+                    <div>
+                      <label className={LABEL} htmlFor="pr-project">Select Project *</label>
+                      <select id="pr-project" className={FIELD} value={project ? header.project_id : ""} onChange={(e) => set("project_id", e.target.value)}>
+                        <option value="">{projects.length ? "Select project" : "No projects set up for this company"}</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>#{p.project_code} {p.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <dl className="space-y-2 self-end">
+                      <Info label="Project Name">{project?.name}</Info>
+                      <Info label="Created Date">{project?.created_at ? formatDate(project.created_at) : ""}</Info>
+                      <Info label="Budget Allotted">{project?.budget != null ? money(project.budget) : ""}</Info>
+                    </dl>
+                  </div>
+                </div>
               )}
-
-              <div className="sm:col-span-2 lg:col-span-3">
-                <label className={LABEL} htmlFor="pr-delivery">Delivery Location *</label>
-                <input id="pr-delivery" className={FIELD} value={header.delivery_location} onChange={(e) => set("delivery_location", e.target.value)} />
-              </div>
-              <div className="sm:col-span-2 lg:col-span-3">
-                <label className={LABEL} htmlFor="pr-purpose">Purpose / Justification *</label>
-                <textarea id="pr-purpose" rows={3} className={AREA} value={header.purpose} onChange={(e) => set("purpose", e.target.value)} />
-              </div>
             </div>
           </FormSectionBlock>
 
           <FormSectionBlock
             icon={<FiBox />}
-            title="Items"
+            title="Products & Order Items"
             action={
               <button
                 type="button"
                 onClick={() => setLines((c) => [...c, blankLine()])}
-                className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#17304a] dark:text-slate-200"
+                className="flex items-center gap-1.5 rounded-lg bg-[#243454] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#18243a]"
               >
-                <FiPlus size={12} /> Add Item
+                <FiPlus size={12} /> Add Row
               </button>
             }
           >
-            {/* One block per line, fields in a grid that reflows with the
-                width - a table this wide only fitted by scrolling sideways. */}
-            {/* One block per line: the product, how many, and its
-                specification, always shown. SKU, brand and model sit behind
-                "Add details", open when a line already has them. */}
-            <div className={`hidden gap-2 px-[9px] pb-1.5 text-[11px] text-[#777777] md:grid dark:text-slate-400 ${LINE_GRID}`}>
-              <span>Product *</span>
-              <span>Qty *</span>
-              <span>Unit</span>
-              <span className="sr-only">Remove</span>
-            </div>
-            <ol className="space-y-2">
-              {lines.map((line, index) => {
-                const n = index + 1;
-                const hasDetails = Boolean(line.sku || line.brand || line.model);
-                const open = details[index] ?? hasDetails;
-                return (
-                  <li key={index} className="rounded-lg border border-[#ececec] p-2 dark:border-[#17304a]">
-                    <div className={`grid grid-cols-2 items-end gap-2 ${LINE_GRID}`}>
-                      <label className="col-span-2 block md:col-span-1">
-                        <span className={`${LINE_LABEL} md:sr-only`}>Product {n} *</span>
-                        <input className={CELL} placeholder="e.g. Laptop, office chair, toner cartridge" value={line.product_name} onChange={(e) => setLine(index, { product_name: e.target.value })} />
-                      </label>
-                      <label className="block">
-                        <span className={`${LINE_LABEL} md:sr-only`}>Qty *</span>
-                        <input type="number" min="0" step="any" className={CELL} value={line.quantity} onChange={(e) => setLine(index, { quantity: e.target.value })} />
-                      </label>
-                      <label className="block">
-                        <span className={`${LINE_LABEL} md:sr-only`}>Unit</span>
-                        <input className={CELL} value={line.uom} onChange={(e) => setLine(index, { uom: e.target.value })} />
-                      </label>
+            <div className="rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
+              <div className={`hidden gap-3 border-b border-[#e4e4e4] px-3 py-3 text-[12px] text-[#777777] md:grid dark:border-[#17304a] dark:text-slate-400 ${LINE_GRID}`} aria-hidden>
+                <span>S.No</span>
+                <span>Product</span>
+                <span>Specification</span>
+                <span>Category</span>
+                <span className="text-center">Required Qty</span>
+                <span />
+              </div>
+              <ol className="divide-y divide-[#f3f3f3] dark:divide-[#17304a]">
+                {lines.map((line, index) => {
+                  const n = index + 1;
+                  return (
+                    <li key={index} className={`grid grid-cols-1 items-start gap-3 px-3 py-3 ${LINE_GRID}`}>
+                      <span className="text-[12px] font-medium text-[#141414] md:pt-2 md:text-center dark:text-white">
+                        <span className="md:hidden">Item </span>{n}
+                      </span>
+                      <ProductInput
+                        label={`Product ${n}`}
+                        className={CELL}
+                        companyId={header.company_id}
+                        value={line.product_name}
+                        onType={(text) => setLine(index, { product_name: text, sku: "" })}
+                        onPick={(product) =>
+                          setLine(index, {
+                            product_name: product.name,
+                            sku: product.sku,
+                            specification: product.specification || line.specification,
+                            category: product.category || line.category,
+                            uom: product.unit || line.uom,
+                          })
+                        }
+                      />
+                      <textarea
+                        aria-label={`Specification ${n}`}
+                        rows={2}
+                        className={`${CELL} h-auto min-h-[38px] resize-y`}
+                        placeholder="Size, configuration or colour"
+                        value={line.specification}
+                        onChange={(e) => setLine(index, { specification: e.target.value })}
+                      />
+                      <input
+                        aria-label={`Category ${n}`}
+                        className={CELL}
+                        placeholder="Category"
+                        value={line.category}
+                        onChange={(e) => setLine(index, { category: e.target.value })}
+                      />
+                      <div className="flex items-center justify-start gap-1 md:justify-center">
+                        <span className="mr-1 text-[11px] text-[#777777] md:hidden">Required Qty</span>
+                        <QtyStepper name={`item ${n}`} value={line.quantity} onChange={(quantity) => setLine(index, { quantity })} />
+                      </div>
                       <button
                         type="button"
                         aria-label={`Remove item ${n}`}
                         disabled={lines.length === 1}
-                        onClick={() => {
-                          setLines((c) => c.filter((_, i) => i !== index));
-                          setDetails((c) => c.filter((_, i) => i !== index));
-                        }}
-                        className="justify-self-end rounded-md p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950/20"
+                        onClick={() => setLines((c) => c.filter((_, i) => i !== index))}
+                        className="justify-self-end rounded-md p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-30 dark:hover:bg-rose-950/20"
                       >
                         <FiTrash2 size={13} />
                       </button>
-                    </div>
-
-                    <label className="mt-2 block">
-                      <span className={LINE_LABEL}>Specification</span>
-                      <textarea
-                        rows={2}
-                        className={`${CELL} h-auto min-h-[56px] resize-y py-2`}
-                        placeholder="Size, configuration, colour, standard - whatever the vendor needs to quote the right thing"
-                        value={line.specification || ""}
-                        onChange={(e) => setLine(index, { specification: e.target.value })}
-                      />
-                    </label>
-
-                    {open ? (
-                      <div className="mt-2 grid grid-cols-2 gap-2 border-t border-dashed border-[#ececec] pt-2 sm:grid-cols-3 dark:border-[#17304a]">
-                        <label className="block">
-                          <span className={LINE_LABEL}>SKU</span>
-                          <input className={CELL} value={line.sku || ""} onChange={(e) => setLine(index, { sku: e.target.value })} />
-                        </label>
-                        <label className="block">
-                          <span className={LINE_LABEL}>Brand</span>
-                          <input className={CELL} value={line.brand || ""} onChange={(e) => setLine(index, { brand: e.target.value })} />
-                        </label>
-                        <label className="block">
-                          <span className={LINE_LABEL}>Model</span>
-                          <input className={CELL} value={line.model || ""} onChange={(e) => setLine(index, { model: e.target.value })} />
-                        </label>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setDetails((c) => { const next = [...c]; next[index] = true; return next; })}
-                        className="mt-1.5 text-[11px] font-medium text-[#233353] hover:underline dark:text-sky-300"
-                      >
-                        + Add SKU, brand or model
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-            <p className="mt-2 text-[11px] text-[#999999]">No prices here - procurement gets them from the vendors.</p>
-          </FormSectionBlock>
-
-          {/* Vendors are the purchase team's to choose, and the budget is the
-              manager's to record when approving - neither is asked here. */}
-          <FormSectionBlock icon={<FiFileText />} title="Notes">
-            <div className="grid grid-cols-1 gap-4">
-              <div>
-                <label className={LABEL} htmlFor="pr-special">Special Requirements</label>
-                <textarea id="pr-special" rows={2} className={AREA} value={header.special_requirements} onChange={(e) => set("special_requirements", e.target.value)} />
-              </div>
-              <div>
-                <label className={LABEL} htmlFor="pr-remarks">Remarks</label>
-                <textarea id="pr-remarks" rows={2} className={AREA} value={header.remarks} onChange={(e) => set("remarks", e.target.value)} />
-              </div>
+                    </li>
+                  );
+                })}
+              </ol>
             </div>
+            <p className="mt-3 pr-6 text-right text-[12px] text-[#777777] dark:text-slate-400">
+              Total Quantity: <span className="ml-2 font-semibold text-[#141414] dark:text-white">{totalQuantity}</span>
+            </p>
           </FormSectionBlock>
         </FormCard>
 
-        <div className="space-y-5 xl:sticky xl:top-[var(--form-header-offset,0px)] xl:self-start">
-          <FormCard>
-            <p className="text-[12px] text-[#777777] dark:text-slate-400">Approver</p>
-            <div className="mt-2 flex items-center gap-3">
-              <span
-                aria-hidden
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#233353] text-[12px] font-semibold text-white dark:bg-sky-600"
-              >
-                {initials(meta.me.reporting_manager_name || "Super Admin")}
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[14px] font-medium text-[#141414] dark:text-white">
-                  {meta.me.reporting_manager_name || "Super Admin"}
-                </p>
-                <p className="text-[12px] text-[#777777] dark:text-slate-400">
-                  {meta.me.reporting_manager_name ? "Reporting Manager" : "No reporting manager set"}
-                </p>
-              </div>
-            </div>
-          </FormCard>
-
-          <FormCard>
-            <AttachmentsField
-              value={files}
-              onChange={setFiles}
-              label="Supporting Documents"
-              hint="Optional: a drawing, a sample photo, a quotation you already have."
-            />
-          </FormCard>
-        </div>
+        <FormCard className="xl:self-stretch">
+          <FormSectionBlock first icon={<FiStar />} title="Priority">
+            <PriorityChips options={meta.priorities} value={header.priority} onChange={(priority) => set("priority", priority)} />
+          </FormSectionBlock>
+        </FormCard>
       </div>
     </div>
   );

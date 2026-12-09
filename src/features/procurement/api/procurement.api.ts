@@ -37,10 +37,19 @@ export interface Department {
   members?: number;
 }
 
-/** A company of the group: a requisition's cost centre. */
+/** A company of the group: who a purchase is for. */
 export interface CompanyOption {
   id: string;
   name: string;
+}
+
+/** A warehouse a requisition can be delivered to. */
+export interface DeliveryWarehouse {
+  id: string;
+  name: string;
+  company_id: string;
+  company_name: string;
+  address: string;
 }
 
 export interface ApprovalMatrix {
@@ -123,6 +132,13 @@ export const saveApprovalMatrixApi = async (bands: MatrixBandInput[]): Promise<A
 export interface RequisitionItem {
   id?: number;
   line_no?: number;
+  /** On a full record: held or issued from stock, and what is to be bought. */
+  from_stock?: number;
+  to_procure?: number;
+  effective_quantity?: number;
+  delivery_location_id?: string | null;
+  delivery_location?: string | null;
+  delivery_address?: string | null;
   product_name: string;
   sku?: string | null;
   category?: string | null;
@@ -133,7 +149,6 @@ export interface RequisitionItem {
   uom: string;
   quantity: number | string;
   approved_quantity?: number | null;
-  effective_quantity?: number;
   quantity_change_reason?: string | null;
   est_unit_price?: number | string | null;
   tax_percent?: number | string | null;
@@ -149,6 +164,8 @@ export interface RequisitionItem {
 
 export interface ApprovalStepRow {
   id: number;
+  /** "PURCHASE" for a step of the purchase requisition's approval. */
+  stage?: string | null;
   round: number;
   level: number;
   step: string;
@@ -160,8 +177,58 @@ export interface ApprovalStepRow {
   remarks?: string | null;
 }
 
+export interface Project {
+  id: number;
+  project_code: string;
+  name: string;
+  company_id?: string | null;
+  company_name?: string | null;
+  budget: number | null;
+  is_active?: boolean;
+  created_at: string | null;
+}
+
+export interface Allocation {
+  requisition_item_id: number;
+  quantity: number;
+  doc_number: string;
+  warehouse_name: string;
+  issued: boolean;
+}
+
+export type RequisitionStage = "NEW" | "DRAFT" | "PENDING" | "APPROVED" | "COMPLETED" | "REJECTED" | "CANCELLED";
+
 export interface Requisition {
   id: number;
+  stage: RequisitionStage;
+  requester_email?: string | null;
+  requester_location?: string | null;
+  project_id?: number | null;
+  project?: Project | null;
+  allocated_at?: string | null;
+  allocations?: Allocation[];
+  budget?: { allotted: number; used_by_others: number; this_purchase: number; left: number } | null;
+  purchase_number?: string | null;
+  purchase_status?: "DRAFT" | "PENDING_APPROVAL" | "RETURNED" | "APPROVED" | "REJECTED" | null;
+  purchase_raised_name?: string | null;
+  purchase_raised_at?: string | null;
+  purchase_submitted_at?: string | null;
+  purchase_approved_at?: string | null;
+  is_procurement?: boolean;
+  can_allocate?: boolean;
+  can_raise_purchase?: boolean;
+  can_edit_purchase?: boolean;
+  can_decide_purchase?: boolean;
+  can_create_po?: boolean;
+  /** The person who asked for the goods, who alone confirms them. */
+  is_requester?: boolean;
+  can_receive?: boolean;
+  goods_received_at?: string | null;
+  goods_received_name?: string | null;
+  /** Where its purchase requisition stands, on the Purchase Requisition list. */
+  purchase_stage?: "DRAFT" | "PENDING" | "APPROVED" | "COMPLETED" | "CANCELLED" | null;
+  /** A purchase requisition raised without a pre-requisition. */
+  direct?: boolean;
   pr_number: string;
   pr_date: string;
   requested_by: string;
@@ -170,13 +237,15 @@ export interface Requisition {
   designation?: string | null;
   department_id?: number | null;
   department_name?: string | null;
-  /** Requisitions raised before the company became the cost centre. */
+  /** The department's code. */
   cost_center_code?: string | null;
   company_id?: string | null;
   company_name?: string | null;
   reporting_manager_name?: string | null;
   purchase_type: string;
+  purchase_type_other?: string | null;
   purchase_type_label: string;
+  priority_label: string;
   priority: string;
   required_by?: string | null;
   currency: string;
@@ -186,6 +255,8 @@ export interface Requisition {
   project_code?: string | null;
   linked_record?: string | null;
   delivery_location?: string | null;
+  delivery_location_id?: string | null;
+  delivery_address?: string | null;
   purpose?: string | null;
   remarks?: string | null;
   budget_code?: string | null;
@@ -229,11 +300,16 @@ export interface Requisition {
 }
 
 export interface RequisitionMeta {
+  /** Stock, Project, Production: what an employee may raise. */
+  pre_requisition_types: Option[];
+  /** ``used`` is what other purchase requisitions already hold of the budget. */
+  projects: (Project & { used?: number })[];
   purchase_types: Option[];
-  priorities: string[];
+  priorities: Option[];
   departments: Department[];
-  /** The companies this person may charge a purchase to. */
+  /** The companies this person may buy for, and their warehouses. */
   companies: CompanyOption[];
+  warehouses: DeliveryWarehouse[];
   matrix: ApprovalMatrix;
   me: {
     id: string | null;
@@ -242,9 +318,10 @@ export interface RequisitionMeta {
     designation?: string | null;
     department_id?: number | null;
     department_name?: string | null;
+    location?: string | null;
     reporting_manager_id?: string | null;
     reporting_manager_name?: string | null;
-    /** The My Requisitions tick (or no role at all): may raise one. */
+    /** The Pre-Requisitions tick (or no role at all): may raise one. */
     can_raise?: boolean;
   };
 }
@@ -257,20 +334,66 @@ export const getMyRequisitionsApi = async (params: Record<string, unknown>) =>
   (await api.get("/api/v1/purchase-requisitions/mine", { params })).data as {
     data: Requisition[];
     total: number;
+    /** By tab: ALL, NEW, DRAFT, PENDING, COMPLETED. */
     counts: Record<string, number>;
-    /** The page's KPIs: what this person raised and where it stands. */
+    /** Whose list this is: their own, procurement's, or everyone's. */
+    scope: "mine" | "procurement" | "all";
     summary: {
-      raised: number;
-      awaiting_approval: number;
-      returned: number;
-      with_procurement: number;
-      ordered: number;
+      total: number;
+      this_month: number;
+      last_month: number;
+      inhouse_units: number;
+      pending: number;
+      completed: number;
     };
   };
-/** What waits on this person: PRs (confirming a need) and POs (the amount
- *  approval), and the PRs they have decided. */
+export const requisitionProductsApi = async (companyId: string, search: string) =>
+  (await api.get("/api/v1/purchase-requisitions/products", { params: { company_id: companyId, search } })).data
+    .data as { sku: string; name: string; specification?: string | null; category?: string | null; unit?: string | null }[];
+
+export const getProjectsApi = async (): Promise<Project[]> => (await api.get("/api/v1/projects")).data.data;
+export const saveProjectApi = async (body: Record<string, unknown>, id?: number) =>
+  (id ? await api.put(`/api/v1/projects/${id}`, body) : await api.post("/api/v1/projects", body)).data.data as Project;
+export const deleteProjectApi = async (id: number) => (await api.delete(`/api/v1/projects/${id}`)).data;
+
+type Answer = { data: Requisition; message?: string };
+export const allocateStockApi = async (
+  id: number,
+  body: { warehouse_id: string | null; remarks: string; lines: { requisition_item_id: number; quantity: number; serials: string[] }[] },
+): Promise<Answer> => (await api.post(`/api/v1/procurement/requisitions/${id}/allocation`, body)).data;
+export const raisePurchaseApi = async (id: number): Promise<Answer> =>
+  (await api.post(`/api/v1/procurement/requisitions/${id}/purchase`)).data;
+export const savePurchaseApi = async (id: number, items: Record<string, unknown>[]): Promise<Answer> =>
+  (await api.put(`/api/v1/procurement/requisitions/${id}/purchase`, { items })).data;
+export const submitPurchaseApi = async (id: number, remarks?: string): Promise<Answer> =>
+  (await api.post(`/api/v1/procurement/requisitions/${id}/purchase/submit`, { remarks })).data;
+export const getPurchaseRequisitionsApi = async (params: Record<string, unknown>) =>
+  (await api.get("/api/v1/procurement/purchase-requisitions", { params })).data as {
+    data: Requisition[];
+    total: number;
+    /** By tab: ALL, DRAFT, PENDING, APPROVED, COMPLETED. */
+    counts: Record<string, number>;
+    summary: {
+      total: number;
+      this_month: number;
+      last_month: number;
+      draft_value: number;
+      pending: number;
+      approved: number;
+    };
+  };
+/** Add Purchase Requisition, or change a draft of one (``id``). */
+export const savePurchaseRequisitionApi = async (payload: RequisitionPayload, id?: number) =>
+  (id
+    ? await api.put(`/api/v1/procurement/purchase-requisitions/${id}`, payload)
+    : await api.post("/api/v1/procurement/purchase-requisitions", payload)
+  ).data as { data: Requisition; message: string };
+export const decidePurchaseApi = async (id: number, decision: "APPROVE" | "REJECT", remarks: string): Promise<Answer> =>
+  (await api.post(`/api/v1/purchase-requisitions/${id}/purchase/decision`, { decision, remarks })).data;
 export const getApprovalQueueApi = async (): Promise<{
   pending: Requisition[];
+  /** Purchase requisitions waiting on this person. */
+  purchases: Requisition[];
   decided: Requisition[];
   purchase_orders: PurchaseOrder[];
 }> =>
@@ -303,13 +426,36 @@ export const logPurchaseOrderActivityApi = async (id: number, activity: string, 
     data: PurchaseOrder;
     message: string;
   };
+/** Goods Received: the requester confirming the goods, which closes the request. */
+export const receiveGoodsApi = async (id: number, remarks?: string) =>
+  (await api.post(`/api/v1/purchase-requisitions/${id}/received`, { remarks })).data as {
+    data: Requisition;
+    message: string;
+  };
 export const cancelRequisitionApi = async (id: number, remarks?: string) =>
   (await api.post(`/api/v1/purchase-requisitions/${id}/cancel`, { remarks })).data as { data: Requisition };
-export const salesOrderOptionsApi = async (search: string) =>
-  (await api.get("/api/v1/purchase-requisitions/sales-orders", { params: { search } })).data.data as {
-    id: number;
-    order_number: string;
-    customer_name: string;
+/** A sales order a requisition can be raised against, with its products. */
+export interface SalesOrderOption {
+  id: number;
+  order_number: string;
+  customer_name: string;
+  order_date: string | null;
+  lines: {
+    product_name: string;
+    sku: string;
+    model: string;
+    specification: string;
+    uom: string;
+    quantity: number | string | null;
+  }[];
+}
+export const salesOrderOptionsApi = async (search: string, customer?: string) =>
+  (await api.get("/api/v1/purchase-requisitions/sales-orders", { params: { search, customer } })).data
+    .data as SalesOrderOption[];
+export const salesCustomerOptionsApi = async (search: string) =>
+  (await api.get("/api/v1/purchase-requisitions/sales-customers", { params: { search } })).data.data as {
+    name: string;
+    orders: number;
   }[];
 export const vendorOptionsApi = async () =>
   (await api.get("/api/v1/purchase-requisitions/vendor-options")).data.data as {
@@ -319,13 +465,13 @@ export const vendorOptionsApi = async () =>
   }[];
 
 // ------------------------------------------------------------------
-// The procurement desk
+// Sourcing a requisition: quotations and orders
 // ------------------------------------------------------------------
 export interface ProcurementMeta {
   procurement_statuses: string[];
   manual_statuses: string[];
   purchase_types: Option[];
-  priorities: string[];
+  priorities: Option[];
   quotation_statuses: string[];
   manual_quotation_statuses: string[];
   compliance: string[];
@@ -333,17 +479,6 @@ export interface ProcurementMeta {
   credit_day_options: Record<string, number[]>;
   payment_modes: Option[];
   permissions: Record<string, boolean>;
-}
-
-export interface DeskKpis {
-  total: number;
-  new: number;
-  under_procurement: number;
-  collecting: number;
-  awaiting_comparison: number;
-  po_approval: number;
-  po_generated: number;
-  overdue: number;
 }
 
 export interface Workspace extends Requisition {
@@ -365,32 +500,8 @@ export interface Workspace extends Requisition {
   ordered_item_ids: number[];
 }
 
-/** The desk KPIs over a period. A null figure means there was nothing to
- *  measure it from, which is not the same as zero. */
-export interface ProcurementAnalytics {
-  days: 30 | 90 | 365;
-  since: string;
-  open_pipeline: { count: number; value: number };
-  overdue: { count: number; percent: number | null };
-  approval_cycle: { days: number | null; basis: number };
-  sourcing_cycle: { days: number | null; basis: number };
-  po_spend: { value: number; count: number };
-  po_approval_cycle: { days: number | null; basis: number };
-  competitive_rate: { percent: number | null; basis: number };
-  quotes_per_pr: { average: number | null; basis: number };
-}
-
-export const getProcurementAnalyticsApi = async (days: number): Promise<ProcurementAnalytics> =>
-  (await api.get("/api/v1/procurement/analytics", { params: { days } })).data.data;
-
 export const getProcurementMetaApi = async (): Promise<ProcurementMeta> =>
   (await api.get("/api/v1/procurement/meta")).data.data;
-export const getDeskApi = async (params: Record<string, unknown>) =>
-  (await api.get("/api/v1/procurement/requisitions", { params })).data as {
-    data: Requisition[];
-    total: number;
-    kpis: DeskKpis;
-  };
 export const getExecutivesApi = async () =>
   (await api.get("/api/v1/procurement/executives")).data.data as { id: string; name: string; email: string }[];
 export const getWorkspaceApi = async (id: number | string): Promise<Workspace> =>
@@ -411,18 +522,6 @@ export const setProcurementStatusApi = (id: number, status: string, remarks?: st
 /** Which vendors are asked to quote for which lines: {line id: [vendor ids]}. */
 export const requestQuotationsApi = (id: number, item_vendors: Record<number, number[]>, notes?: string) =>
   desk(id, "collection", { item_vendors, notes });
-/** Active people a requisition can be raised for (procurement only). */
-export const requesterOptionsApi = async (search?: string) =>
-  (await api.get("/api/v1/procurement/requesters", { params: search ? { search } : {} })).data.data as {
-    id: string;
-    name: string;
-    employee_id?: string | null;
-    department_id?: number | null;
-    department_name?: string | null;
-  }[];
-/** Procurement raising a requisition itself; it lands on the desk directly. */
-export const raiseDirectRequisitionApi = async (payload: RequisitionPayload) =>
-  (await api.post("/api/v1/procurement/requisitions", payload)).data as { data: Workspace; message: string };
 export const changeQuantityApi = (id: number, itemId: number, quantity: number | null, reason: string) =>
   desk(id, `items/${itemId}/quantity`, { quantity, reason }, "put");
 
@@ -894,6 +993,8 @@ export interface RequisitionPrefill {
   purchase_type: string;
   required_by: string | null;
   delivery_location: string | null;
+  delivery_address?: string | null;
+  purchase_type_other?: string | null;
   purpose: string | null;
   preferred_vendor_id: number | null;
   items: {

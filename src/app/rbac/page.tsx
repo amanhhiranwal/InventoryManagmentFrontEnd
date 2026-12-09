@@ -132,7 +132,7 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
   ],
   /* Procurement's working permissions (app/core/procurement.py). */
   "procurement.read": [
-    { key: "procurement.manage", title: "Work Requisitions: Assign, Quotations, Compare" },
+    { key: "procurement.manage", title: "Work Requisitions: Allocate Stock, Raise PR, Quotations" },
   ],
   "vendor.read": [
     { key: "vendor.manage", title: "Add & Edit Vendors" },

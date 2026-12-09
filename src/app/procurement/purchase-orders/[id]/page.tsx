@@ -263,7 +263,7 @@ export default function PurchaseOrderDetailPage() {
   return (
     <div className="space-y-5 pb-8">
       <DetailHeader
-        back={canSeeList ? { href: "/procurement/purchase-orders", label: "Purchase Orders" } : { href: "/procurement/requisitions", label: "My Requisitions" }}
+        back={canSeeList ? { href: "/procurement/purchase-orders", label: "Purchase Orders" } : { href: "/procurement/requisitions", label: "Pre-Requisitions" }}
         title={po.po_number}
         status={<ProcStatus status={po.status} />}
         subtitle={`To ${po.vendor_name}${po.requester_name ? `, for ${po.requester_name}'s ${po.pr_number}` : ""}`}

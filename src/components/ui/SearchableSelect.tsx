@@ -19,7 +19,9 @@ export interface SearchableOption {
  * Built for lists long enough that scrolling stops working - picking an
  * opportunity out of hundreds, say - where a plain <select> leaves you
  * hunting by eye. The panel filters as you type across the label, the hint
- * and any extra keywords.
+ * and any extra keywords. With ``onSearch`` the caller does the filtering
+ * (a list too long to send whole): it is told what was typed and passes
+ * back the matching options.
  */
 export default function SearchableSelect({
   options,
@@ -30,6 +32,8 @@ export default function SearchableSelect({
   className = "",
   buttonClassName = "",
   disabled = false,
+  id,
+  onSearch,
 }: {
   options: SearchableOption[];
   value: string;
@@ -39,11 +43,15 @@ export default function SearchableSelect({
   className?: string;
   buttonClassName?: string;
   disabled?: boolean;
+  /** For a <label htmlFor> that names the control. */
+  id?: string;
+  onSearch?: (term: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     function onOutside(event: MouseEvent) {
@@ -60,11 +68,14 @@ export default function SearchableSelect({
   useEffect(() => {
     if (open) {
       setSearch("");
+      onSearch?.("");
       searchRef.current?.focus();
     }
+    // Only opening resets the search; onSearch may change every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const needle = search.trim().toLowerCase();
+  const needle = onSearch ? "" : search.trim().toLowerCase();
   const matches = needle
     ? options.filter((option) =>
         `${option.name} ${option.hint || ""} ${option.keywords || ""}`
@@ -75,15 +86,52 @@ export default function SearchableSelect({
 
   const selected = options.find((option) => option.id === value);
 
+  const close = () => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
   const pick = (id: string) => {
     onChange(id);
-    setOpen(false);
+    close();
+  };
+
+  /* Arrow keys move through the list; Escape shuts it. */
+  const onKeys = (event: React.KeyboardEvent) => {
+    if (!open) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    const items = Array.from(containerRef.current?.querySelectorAll<HTMLElement>("[data-option]") || []);
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = event.key === "ArrowDown" ? at + 1 : at - 1;
+    if (next < 0) searchRef.current?.focus();
+    else items[Math.min(next, items.length - 1)]?.focus();
   };
 
   return (
-    <div ref={containerRef} className={`relative ${className}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${className}`}
+      onKeyDown={onKeys}
+      onBlur={(event) => {
+        /* Tabbing away shuts it. A click that takes no focus (Safari
+           buttons) reports no target, and is left to the click. */
+        const next = event.relatedTarget as Node | null;
+        if (next && !containerRef.current?.contains(next)) setOpen(false);
+      }}
+    >
       <button
+        ref={triggerRef}
+        id={id}
         type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
         className={`flex w-full items-center justify-between gap-2 text-left outline-none disabled:opacity-50 ${buttonClassName}`}
@@ -101,14 +149,17 @@ export default function SearchableSelect({
             <input
               ref={searchRef}
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                onSearch?.(event.target.value);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.preventDefault();
                   if (matches.length) pick(matches[0].id);
                 }
-                if (event.key === "Escape") setOpen(false);
               }}
+              aria-label="Search"
               placeholder="Search..."
               className="w-full bg-transparent text-[11px] text-slate-700 outline-none placeholder:text-slate-400 dark:text-white"
             />
@@ -124,8 +175,9 @@ export default function SearchableSelect({
                 <button
                   key={option.id}
                   type="button"
+                  data-option
                   onClick={() => pick(option.id)}
-                  className={`block w-full px-3 py-2 text-left transition hover:bg-slate-50 dark:hover:bg-[#0b2034] ${
+                  className={`block w-full px-3 py-2 text-left outline-none transition hover:bg-slate-50 focus-visible:bg-slate-100 dark:hover:bg-[#0b2034] dark:focus-visible:bg-[#17304a] ${
                     option.id === value ? "bg-slate-50 dark:bg-[#0b2034]" : ""
                   }`}
                 >

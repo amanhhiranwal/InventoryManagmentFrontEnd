@@ -47,6 +47,7 @@ export function ApprovalBanner({
   requestedAt,
   reason,
   actions,
+  heading,
 }: {
   state: BannerState;
   steps: ApprovalStepRow[];
@@ -56,6 +57,8 @@ export function ApprovalBanner({
   reason?: string;
   /** The decision buttons, for the person whose turn it is. */
   actions?: ReactNode;
+  /** Replaces the usual heading, for someone who has no decision to make. */
+  heading?: string;
 }) {
   const round = Math.max(0, ...steps.map((s) => s.round));
   const current = steps.filter((s) => s.round === round).sort((a, b) => a.level - b.level);
@@ -65,7 +68,7 @@ export function ApprovalBanner({
     <div className={`rounded-xl border p-4 ${TONE[state]}`}>
       <div className="flex items-center gap-2">
         {ICON[state]}
-        <p className="text-[13px] font-semibold text-slate-800 dark:text-white">{HEADING[state]}</p>
+        <p className="text-[13px] font-semibold text-slate-800 dark:text-white">{heading ?? HEADING[state]}</p>
       </div>
 
       <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
@@ -82,7 +85,7 @@ export function ApprovalBanner({
           </p>
           {reason && <p className="mt-1.5 max-w-[620px] text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{reason}</p>}
         </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
       {refusals.length > 0 && (
@@ -234,7 +237,7 @@ export function ActivityHistory({
             rows={3}
             value={remarks}
             onChange={(e) => setRemarks(e.target.value)}
-            placeholder="What happened - who you spoke to, what was agreed"
+            placeholder="Enter the details of this activity"
             className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[12px] outline-none focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white"
           />
           <div className="flex justify-end">

@@ -153,7 +153,11 @@ export default function ProcurementWorkspacePage() {
   return (
     <div className="space-y-5 pb-8">
       <DetailHeader
-        back={{ href: "/procurement/desk", label: "Procurement Desk" }}
+        back={
+          ws.purchase_number
+            ? { href: `/procurement/requisitions/${ws.id}/purchase`, label: ws.purchase_number }
+            : { href: `/procurement/requisitions/${ws.id}`, label: ws.pr_number }
+        }
         title={ws.pr_number}
         status={<ProcStatus status={ws.procurement_status} />}
         subtitle={ws.purpose}
