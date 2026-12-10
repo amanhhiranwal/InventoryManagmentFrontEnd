@@ -16,8 +16,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { FiMoreVertical, FiPlus } from "react-icons/fi";
+import { FiDownload, FiMoreVertical, FiPlus } from "react-icons/fi";
 
+import ListActionsMenu, { DropdownButton, exportRows, type ExportColumn } from "@/components/crm/ListActions";
 import { ListPage, ListPageHeader, ListToolbar, PrimaryAction, StatGrid, TableCard } from "@/components/crm/ListPageShell";
 import { percentChange } from "@/components/crm/kpiChange";
 import Pagination from "@/components/crm/Pagination";
@@ -33,7 +34,7 @@ import {
   type PurchaseOrder,
   type PurchaseOrderSummary,
 } from "@/features/procurement/api/procurement.api";
-import DataList, { type Column } from "@/features/procurement/components/DataList";
+import DataList, { type Column, type Sort } from "@/features/procurement/components/DataList";
 import { AssignedCell, VendorCell } from "@/features/procurement/components/ListParts";
 import PaymentCalendar from "@/features/procurement/components/PaymentCalendar";
 import PurchaseOrderKpis from "@/features/procurement/components/PurchaseOrderKpis";
@@ -63,6 +64,20 @@ const STATUSES: { value: string; label: string }[] = [
   { value: "FULLY_RECEIVED", label: "Received" },
   { value: "CLOSED", label: "Closed" },
   { value: "CANCELLED", label: "Cancelled" },
+];
+
+/** What Export Data writes for the rows on screen (the whole list comes from the server). */
+const EXPORT_COLUMNS: ExportColumn<PurchaseOrder>[] = [
+  { header: "PO Number", value: (po) => po.po_number },
+  { header: "Vendor Name", value: (po) => po.vendor_name },
+  { header: "Vendor Email", value: (po) => po.vendor_email },
+  { header: "Vendor Location", value: (po) => po.vendor_location },
+  { header: "Requisition", value: (po) => po.pr_number },
+  { header: "Purpose", value: (po) => po.purpose },
+  { header: "Order Value", value: (po) => po.grand_total },
+  { header: "Assigned To", value: (po) => po.assigned_name },
+  { header: "PR Date", value: (po) => day(po.pr_date) },
+  { header: "Status", value: (po) => po.status.replace(/_/g, " ").toLowerCase() },
 ];
 
 const MENU_ITEM = "block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-[#0b2034]";
@@ -102,6 +117,8 @@ function PurchaseOrders() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchors = useRef<Record<number, HTMLButtonElement | null>>({});
   const latest = useRef(0);
   const filterHolder = useCloseOnOutsideClick(filtering, () => setFiltering(false));
@@ -121,9 +138,18 @@ function PurchaseOrders() {
     setLoading(true);
     setError(null);
     try {
-      const params = { stage: tab ?? undefined, status: status || undefined, search: query || undefined, page, size: PAGE_SIZE };
+      const params = {
+        stage: tab ?? undefined,
+        status: status || undefined,
+        search: query || undefined,
+        sort: sort?.key,
+        direction: sort?.direction,
+        page,
+        size: PAGE_SIZE,
+      };
       await showThenRefresh(["purchase-orders", params], () => getPurchaseOrdersApi(params), (answer) => {
         setRows(answer.data);
+        setSelected(new Set());
         setTotal(answer.total);
         setStages(answer.stages || {});
         setSummary(answer.summary);
@@ -135,15 +161,26 @@ function PurchaseOrders() {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [tab, status, query, page, showThenRefresh]);
+  }, [tab, status, query, sort, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});
   }, [load]);
 
+  /* A header pressed once sorts ascending, again descending, a third time
+     puts the list back in its own order. */
+  const sortBy = (key: string) => {
+    setSort((current) =>
+      current?.key !== key ? { key, direction: "asc" } : current.direction === "asc" ? { key, direction: "desc" } : null,
+    );
+    setPage(1);
+  };
+  const chosen = rows.filter((po) => selected.has(po.id));
+
   const columns: Column<PurchaseOrder>[] = [
     {
       header: "PO Number",
+      sortKey: "po_number",
       primary: true,
       nowrap: true,
       cell: (po) => (
@@ -155,12 +192,12 @@ function PurchaseOrders() {
         </>
       ),
     },
-    { header: "Vendor Name", cell: (po) => <VendorCell row={po} /> },
+    { header: "Vendor Name", sortKey: "vendor", cell: (po) => <VendorCell row={po} /> },
     { header: "Purpose", cell: (po) => po.purpose || "—" },
-    { header: "Order Value", align: "right", nowrap: true, cell: (po) => money(po.grand_total, po.currency) },
+    { header: "Order Value", sortKey: "value", align: "right", nowrap: true, cell: (po) => money(po.grand_total, po.currency) },
     { header: "Assigned To", cell: (po) => <AssignedCell row={po} /> },
-    { header: "PR Date", nowrap: true, cell: (po) => day(po.pr_date) },
-    { header: "Status", primary: true, cell: (po) => <ProcStatus status={po.status} /> },
+    { header: "PR Date", sortKey: "pr_date", nowrap: true, cell: (po) => day(po.pr_date) },
+    { header: "Status", sortKey: "status", primary: true, cell: (po) => <ProcStatus status={po.status} /> },
     {
       header: "Actions",
       align: "right",
@@ -211,12 +248,40 @@ function PurchaseOrders() {
         refreshing={loading}
         onRefresh={load}
         actions={
-          <ViewSwitch
-            label="Purchase Order view"
-            views={VIEWS}
-            active={view}
-            href={(v) => (v === "calendar" ? "/procurement/purchase-orders?view=calendar" : "/procurement/purchase-orders")}
-          />
+          <div className="flex items-center gap-2">
+            {view === "orders" && (
+              /* The whole list as Excel needs its own tick on Roles & Access; ticked rows
+                 on screen can be taken as a file by the same people. */
+              <ListActionsMenu
+                name="Purchase Order"
+                columns={EXPORT_COLUMNS}
+                rows={rows}
+                server={{ path: "/api/v1/exports/purchase-orders", permission: "purchase_order.export" }}
+                extra={
+                  hasPermission("purchase_order.export")
+                    ? (close) =>
+                        chosen.length > 0 ? (
+                          <DropdownButton
+                            icon={<FiDownload size={14} />}
+                            onClick={() => {
+                              exportRows("Purchase Order selected", EXPORT_COLUMNS, chosen);
+                              close();
+                            }}
+                          >
+                            Export {chosen.length} selected
+                          </DropdownButton>
+                        ) : null
+                    : undefined
+                }
+              />
+            )}
+            <ViewSwitch
+              label="Purchase Order view"
+              views={VIEWS}
+              active={view}
+              href={(v) => (v === "calendar" ? "/procurement/purchase-orders?view=calendar" : "/procurement/purchase-orders")}
+            />
+          </div>
         }
       />
 
@@ -319,7 +384,24 @@ function PurchaseOrders() {
             ) : rows.length === 0 ? (
               <Empty text={narrowed ? "No purchase orders match." : "No purchase orders yet. Use Create PO to raise one."} />
             ) : (
-              <DataList rows={rows} columns={columns} rowKey={(po) => po.id} rowHref={hrefOf} />
+              <DataList
+                rows={rows}
+                columns={columns}
+                rowKey={(po) => po.id}
+                rowHref={hrefOf}
+                sort={sort}
+                onSort={sortBy}
+                selected={selected}
+                onSelect={(po, checked) =>
+                  setSelected((current) => {
+                    const next = new Set(current);
+                    if (checked) next.add(po.id);
+                    else next.delete(po.id);
+                    return next;
+                  })
+                }
+                onSelectAll={(checked) => setSelected(checked ? new Set(rows.map((po) => po.id)) : new Set())}
+              />
             )}
 
             <Pagination
