@@ -313,7 +313,7 @@ export default function PurchaseOrderDetailPage() {
                 onClick={() => act(a)}
                 className={`${BUTTON} text-white ${ACTION[a]?.tone || "bg-[#243454]"}`}
               >
-                {confirming === a ? `Press again to ${(ACTION[a]?.label || a).toLowerCase()}` : ACTION[a]?.label || a}
+                {confirming === a ? "Press again to confirm" : ACTION[a]?.label || a}
               </button>
             ))}
           </>
