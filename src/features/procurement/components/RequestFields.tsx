@@ -5,10 +5,13 @@
  * value" rows, the priority chips, the quantity stepper, a line's delivery
  * address and the purchase type with its "Others" box. */
 
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { FiMinus, FiPlus } from "react-icons/fi";
 
-import type { DeliveryWarehouse, Option, RequisitionItem } from "../api/procurement.api";
+import { getStatesApi } from "@/features/locations/api/locations.api";
+import { pinError } from "@/lib/fieldChecks";
+
+import type { AddressParts, DeliveryWarehouse, Option, RequisitionItem } from "../api/procurement.api";
 
 /** A compact input inside a table of lines. */
 export const CELL =
@@ -93,54 +96,111 @@ export function QtyStepper({
 /** The delivery choice that is not one of the warehouses. */
 const OTHERS = "OTHERS";
 
+const NO_PARTS: AddressParts = { line1: "", line2: "", city: "", state: "", pincode: "" };
+
 export interface Delivery {
   /** "", a warehouse id, or OTHERS. */
   choice: string;
   /** The place's name, typed for OTHERS. */
   name: string;
+  /** A warehouse's address, filled in when it is chosen. */
   address: string;
+  /** An address typed in for OTHERS. */
+  parts: AddressParts;
 }
 
-export const deliveryOf = (item?: RequisitionItem | null): Delivery => ({
-  choice: item?.delivery_location_id || (item?.delivery_location ? OTHERS : ""),
-  name: item?.delivery_location_id ? "" : item?.delivery_location || "",
-  address: item?.delivery_address || "",
-});
-
-export const deliveryBody = (value: Delivery) => {
-  const warehouse = value.choice && value.choice !== OTHERS ? value.choice : null;
+export const deliveryOf = (item?: RequisitionItem | null): Delivery => {
+  const choice = item?.delivery_location_id || (item?.delivery_location ? OTHERS : "");
+  /* An address saved as one block of text, before it had parts: its first line
+     goes into line 1 and the rest into line 2, to be split up by hand. */
+  const [first = "", ...rest] = choice === OTHERS && !item?.delivery_parts && item?.delivery_address ? item.delivery_address.split("\n") : [];
   return {
-    delivery_location_id: warehouse,
-    delivery_location: !warehouse && value.choice === OTHERS ? value.name : null,
-    delivery_address: value.address,
+    choice,
+    name: item?.delivery_location_id ? "" : item?.delivery_location || "",
+    address: item?.delivery_address || "",
+    parts: { ...NO_PARTS, ...(item?.delivery_parts || {}), ...(first ? { line1: first, line2: rest.join(", ") } : {}) },
   };
 };
 
-export const deliveryMissing = (value: Delivery) =>
-  !value.choice || !value.address.trim() || (value.choice === OTHERS && !value.name.trim());
+export const deliveryBody = (value: Delivery) => {
+  const warehouse = value.choice && value.choice !== OTHERS ? value.choice : null;
+  const others = !warehouse && value.choice === OTHERS;
+  return {
+    delivery_location_id: warehouse,
+    delivery_location: others ? value.name : null,
+    /* A typed-in address goes as its parts; the server lays them out as text. */
+    delivery_parts: others ? value.parts : null,
+    delivery_address: others ? "" : value.address,
+  };
+};
 
-/** One line's delivery: a warehouse of the company, or Others, and the
- *  complete address. */
+/** What is wrong with a line's delivery address, or null when it is complete. */
+export const deliveryProblem = (value: Delivery): string | null => {
+  if (!value.choice) return "choose the delivery address";
+  if (value.choice !== OTHERS) return value.address.trim() ? null : "the warehouse has no address on record";
+  const { line1, city, state, pincode } = value.parts;
+  if (!value.name.trim()) return "enter the location name";
+  if (!line1.trim()) return "enter address line 1";
+  if (!city.trim()) return "enter the city";
+  if (!state.trim()) return "select the state";
+  return pinError(pincode, { required: true });
+};
+
+export const deliveryMissing = (value: Delivery) => deliveryProblem(value) !== null;
+
+/* The States master, fetched once for every line of every form. */
+let stateNames: Promise<string[]> | null = null;
+const loadStates = () => {
+  stateNames ??= getStatesApi()
+    .then((list) => list.map((state) => state.name).filter(Boolean))
+    .catch(() => {
+      stateNames = null;
+      return [] as string[];
+    });
+  return stateNames;
+};
+
+const PART_LABEL = "mb-0.5 block text-[11px] text-[#777777] dark:text-slate-400";
+
+/** One line's delivery: a warehouse of the company, whose address shows as it
+ *  is on record, or Others, typed in as line 1, line 2, city, state and PIN. */
 export function DeliveryCell({
   value,
   stores,
   onChange,
   name,
+  companyChosen = true,
 }: {
   value: Delivery;
   stores: DeliveryWarehouse[];
   onChange: (next: Delivery) => void;
   /** The product, for screen readers. */
   name: string;
+  /** False while the form has no company yet, so no warehouse can be offered. */
+  companyChosen?: boolean;
 }) {
+  const [states, setStates] = useState<string[]>([]);
+  useEffect(() => {
+    if (value.choice !== OTHERS) return;
+    let live = true;
+    loadStates().then((list) => live && setStates(list));
+    return () => {
+      live = false;
+    };
+  }, [value.choice]);
+
   /* A saved warehouse that is no longer offered has to be chosen again. */
   const known = value.choice === OTHERS || stores.some((w) => w.id === value.choice);
   const choose = (choice: string) => {
     const store = stores.find((w) => w.id === choice);
-    /* An address filled from a warehouse goes with it; a typed one stays. */
-    const filled = stores.some((w) => w.address === value.address);
-    onChange({ ...value, choice, address: store ? store.address : filled ? "" : value.address });
+    onChange({ ...value, choice, address: store ? store.address : "" });
   };
+  const part = (key: keyof AddressParts, text: string) => onChange({ ...value, parts: { ...value.parts, [key]: text } });
+  const pinProblem = pinError(value.parts.pincode);
+  /* A state saved before the master listed it is still shown. */
+  const stateChoices = value.parts.state && !states.includes(value.parts.state) ? [value.parts.state, ...states] : states;
+  const id = (key: string) => `${key}-${name.replace(/\W+/g, "-")}`;
+
   return (
     <div className="space-y-1.5">
       <select aria-label={`Delivery address of ${name}`} className={CELL} value={known ? value.choice : ""} onChange={(event) => choose(event.target.value)}>
@@ -150,11 +210,66 @@ export function DeliveryCell({
         ))}
         <option value={OTHERS}>Others</option>
       </select>
-      {value.choice === OTHERS && (
-        <input aria-label={`Location name for ${name}`} className={CELL} maxLength={300} placeholder="Location name" value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })} />
+      {!value.choice && (
+        <p className="text-[11px] text-[#777777] dark:text-slate-400">
+          {!companyChosen
+            ? "Choose the company above to see its warehouses, or pick Others to type an address."
+            : stores.length === 0
+              ? "This company has no warehouse on record. Pick Others to type an address."
+              : "Pick a warehouse, or Others to type an address."}
+        </p>
       )}
-      {value.choice && (
-        <textarea aria-label={`Complete address for ${name}`} rows={2} maxLength={600} className={`${CELL} h-auto resize-y`} placeholder="Complete address" value={value.address} onChange={(event) => onChange({ ...value, address: event.target.value })} />
+      {value.choice && value.choice !== OTHERS && (
+        <p className="whitespace-pre-line rounded-md bg-slate-50 px-2 py-1.5 text-[12px] text-[#141414] dark:bg-[#0b2034] dark:text-slate-200">
+          {value.address || "This warehouse has no address on record."}
+        </p>
+      )}
+      {value.choice === OTHERS && (
+        <div className="grid grid-cols-1 gap-x-2 gap-y-1.5 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className={PART_LABEL} htmlFor={id("loc")}>Location name *</label>
+            <input id={id("loc")} className={CELL} maxLength={300} placeholder="e.g. Client site, Noida" value={value.name} onChange={(event) => onChange({ ...value, name: event.target.value })} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={PART_LABEL} htmlFor={id("line1")}>Address line 1 *</label>
+            <input id={id("line1")} className={CELL} maxLength={200} placeholder="House / plot no., building, street" autoComplete="address-line1" value={value.parts.line1} onChange={(event) => part("line1", event.target.value)} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={PART_LABEL} htmlFor={id("line2")}>Address line 2</label>
+            <input id={id("line2")} className={CELL} maxLength={200} placeholder="Area, landmark (optional)" autoComplete="address-line2" value={value.parts.line2} onChange={(event) => part("line2", event.target.value)} />
+          </div>
+          <div>
+            <label className={PART_LABEL} htmlFor={id("city")}>City *</label>
+            <input id={id("city")} className={CELL} maxLength={200} autoComplete="address-level2" value={value.parts.city} onChange={(event) => part("city", event.target.value)} />
+          </div>
+          <div>
+            <label className={PART_LABEL} htmlFor={id("state")}>State *</label>
+            {stateChoices.length ? (
+              <select id={id("state")} className={CELL} value={value.parts.state} onChange={(event) => part("state", event.target.value)}>
+                <option value="">Select state</option>
+                {stateChoices.map((state) => (
+                  <option key={state} value={state}>{state}</option>
+                ))}
+              </select>
+            ) : (
+              <input id={id("state")} className={CELL} maxLength={200} autoComplete="address-level1" value={value.parts.state} onChange={(event) => part("state", event.target.value)} />
+            )}
+          </div>
+          <div>
+            <label className={PART_LABEL} htmlFor={id("pin")}>PIN code *</label>
+            <input
+              id={id("pin")}
+              className={CELL}
+              inputMode="numeric"
+              maxLength={6}
+              autoComplete="postal-code"
+              aria-invalid={pinProblem ? true : undefined}
+              value={value.parts.pincode}
+              onChange={(event) => part("pincode", event.target.value.replace(/\D/g, "").slice(0, 6))}
+            />
+            {pinProblem && <p role="alert" className="mt-0.5 text-[11px] text-rose-600">{pinProblem}</p>}
+          </div>
+        </div>
       )}
     </div>
   );

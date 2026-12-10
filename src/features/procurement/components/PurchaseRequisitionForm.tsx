@@ -34,7 +34,7 @@ import {
   PurchaseTypeFields,
   QtyStepper,
   deliveryBody,
-  deliveryMissing,
+  deliveryProblem,
   deliveryOf,
   type Delivery,
 } from "./RequestFields";
@@ -202,7 +202,8 @@ export default function PurchaseRequisitionForm({
       if (!name) return "Every line needs a product.";
       if (!(Number(line.quantity) > 0)) return `${name}: enter the quantity.`;
       if (!(Number(line.est_unit_price) > 0)) return `${name}: enter the estimated price.`;
-      if (deliveryMissing(line.delivery)) return `${name}: enter the delivery address.`;
+      const delivery = deliveryProblem(line.delivery);
+      if (delivery) return `${name}: ${delivery.replace(/\.$/, "")}.`;
     }
     return null;
   };
@@ -448,7 +449,7 @@ export default function PurchaseRequisitionForm({
                         </button>
                       </div>
                       <div className="mt-2 max-w-xl xl:pl-10">
-                        <DeliveryCell name={name} stores={stores} value={line.delivery} onChange={(delivery) => setLine(line.key, { delivery })} />
+                        <DeliveryCell name={name} stores={stores} companyChosen={Boolean(header.company_id)} value={line.delivery} onChange={(delivery) => setLine(line.key, { delivery })} />
                       </div>
                     </li>
                   );

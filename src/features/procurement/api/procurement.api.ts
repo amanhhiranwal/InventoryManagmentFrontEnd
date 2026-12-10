@@ -43,6 +43,15 @@ export interface CompanyOption {
   name: string;
 }
 
+/** An address typed in for "Others", as its parts. */
+export interface AddressParts {
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
 /** A warehouse a requisition can be delivered to. */
 export interface DeliveryWarehouse {
   id: string;
@@ -139,6 +148,8 @@ export interface RequisitionItem {
   delivery_location_id?: string | null;
   delivery_location?: string | null;
   delivery_address?: string | null;
+  /** For "Others": the address as typed, in parts. */
+  delivery_parts?: AddressParts | null;
   product_name: string;
   sku?: string | null;
   category?: string | null;
