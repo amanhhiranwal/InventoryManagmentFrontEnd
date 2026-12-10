@@ -44,7 +44,8 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 /** Each acts at once, on what is written in Remarks. */
 type Action = "APPROVE" | "RETURN" | "CANCEL" | "PROCUREMENT_CANCEL";
-/** What needs a reason: rejecting, and procurement cancelling. */
+/** What needs a reason: rejecting, and procurement cancelling. The requester
+ *  cancelling needs one too, unless it is only a draft (see ``decide``). */
 const NEEDS_REASON: Action[] = ["RETURN", "PROCUREMENT_CANCEL"];
 type StepState = "done" | "current" | "todo";
 
@@ -155,11 +156,13 @@ export default function RequisitionDetailPage() {
   };
 
   /* No pop-up: approving, rejecting and cancelling take what is written in
-     Remarks, and ask for it, with where to write it, when a reason is needed. */
+     Remarks, and ask for it, with where to write it, when a reason is needed.
+     Leaving a draft behind needs none: nothing was sent to anyone. */
   const decide = async (kind: Action) => {
     if (busy) return;
     const remarks = remark.trim();
-    if (NEEDS_REASON.includes(kind) && !remarks) {
+    const needsReason = NEEDS_REASON.includes(kind) || (kind === "CANCEL" && pr.status !== "DRAFT");
+    if (needsReason && !remarks) {
       remarkBox.current?.focus();
       return addToast(`Write the reason in Remarks, then press ${kind === "RETURN" ? "Reject" : "Cancel"}.`, "error");
     }

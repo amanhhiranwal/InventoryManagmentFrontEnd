@@ -55,7 +55,6 @@ import {
   Panel,
   PaymentStatusPill,
   ProcStatus,
-  RemarksPrompt,
   day,
   money,
   when,
@@ -75,6 +74,10 @@ const ACTION: Record<string, { label: string; required?: boolean; danger?: boole
   CLOSE: { label: "Close PO", tone: "bg-[#243454] hover:bg-[#18243a]" },
   CANCEL: { label: "Cancel PO", required: true, danger: true, tone: "bg-rose-600 hover:bg-rose-700" },
 };
+
+/** Steps that cannot be taken back: the button asks to be pressed a second time
+ *  (no pop-up) before it acts. */
+const ASKS_TWICE = ["SEND", "ACKNOWLEDGE", "CLOSE"];
 
 const MODE_LABEL: Record<string, string> = { BANK_TRANSFER: "Bank transfer", PDC: "Post-dated cheque" };
 
@@ -97,8 +100,11 @@ export default function PurchaseOrderDetailPage() {
   const [po, setPo] = useState<PurchaseOrder | null>(null);
   const [meta, setMeta] = useState<ProcurementMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [action, setAction] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<"APPROVE" | "REJECT" | null>(null);
+  /* What the person has to say with an action or a decision: the page's own
+     Remarks box, not a pop-up. Rejecting and cancelling need it. */
+  const [remark, setRemark] = useState("");
+  /* The step that has been pressed once and is waiting for the second press. */
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ bill_to: "", ship_to: "", expected_delivery: "", terms: "", remarks: "" });
   const [terms, setTerms] = useState<TermsValue>(EMPTY_TERMS);
@@ -147,14 +153,29 @@ export default function PurchaseOrderDetailPage() {
     }
   };
 
-  const act = async (remarks: string) => {
-    if (!po || !action) return;
-    if (await run(() => purchaseOrderActionApi(po.id, action, remarks || undefined), "Purchase order updated.")) setAction(null);
+  /* Pressed once, an irreversible step only asks; a second press within a few
+     seconds does it. */
+  useEffect(() => {
+    if (!confirming) return;
+    const timer = setTimeout(() => setConfirming(null), 5000);
+    return () => clearTimeout(timer);
+  }, [confirming]);
+
+  const act = async (name: string) => {
+    if (!po) return;
+    if (name === "SUBMIT" && !po.payment_term_type) return addToast("Set the payment terms first: Edit, then Payment.", "error");
+    const remarks = remark.trim();
+    if (ACTION[name]?.required && !remarks) return addToast("Say why in Remarks first.", "error");
+    if (ASKS_TWICE.includes(name) && confirming !== name) return setConfirming(name);
+    setConfirming(null);
+    if (await run(() => purchaseOrderActionApi(po.id, name, remarks || undefined), "Purchase order updated.")) setRemark("");
   };
 
-  const decide = async (remarks: string) => {
-    if (!po || !deciding) return;
-    if (await run(() => decidePurchaseOrderApi(po.id, deciding, remarks || undefined), "Decision recorded.")) setDeciding(null);
+  const decide = async (kind: "APPROVE" | "REJECT") => {
+    if (!po) return;
+    const remarks = remark.trim();
+    if (kind === "REJECT" && !remarks) return addToast("Say why it is being rejected in Remarks first.", "error");
+    if (await run(() => decidePurchaseOrderApi(po.id, kind, remarks || undefined), "Decision recorded.")) setRemark("");
   };
 
   const startEdit = () => {
@@ -263,8 +284,8 @@ export default function PurchaseOrderDetailPage() {
   return (
     <div className="space-y-5 pb-8">
       <DetailHeader
-        back={canSeeList ? { href: "/procurement/purchase-orders", label: "Purchase Orders" } : { href: "/procurement/requisitions", label: "Pre-Requisitions" }}
-        title={po.po_number}
+        back={canSeeList ? { href: "/procurement/purchase-orders", label: "Purchase Order" } : { href: "/procurement/requisitions", label: "Pre-Requisitions" }}
+        title={`#${po.po_number}`}
         status={<ProcStatus status={po.status} />}
         subtitle={`To ${po.vendor_name}${po.requester_name ? `, for ${po.requester_name}'s ${po.pr_number}` : ""}`}
         actions={
@@ -288,12 +309,11 @@ export default function PurchaseOrderDetailPage() {
               <button
                 key={a}
                 type="button"
-                onClick={() =>
-                  a === "SUBMIT" && !po.payment_term_type ? addToast("Set the payment terms first: Edit, then Payment.", "error") : setAction(a)
-                }
+                disabled={busy}
+                onClick={() => act(a)}
                 className={`${BUTTON} text-white ${ACTION[a]?.tone || "bg-[#243454]"}`}
               >
-                {ACTION[a]?.label || a}
+                {confirming === a ? `Press again to ${(ACTION[a]?.label || a).toLowerCase()}` : ACTION[a]?.label || a}
               </button>
             ))}
           </>
@@ -319,10 +339,10 @@ export default function PurchaseOrderDetailPage() {
           actions={
             po.can_decide ? (
               <>
-                <button type="button" onClick={() => setDeciding("REJECT")} className={`${BUTTON} border border-rose-300 bg-white text-rose-600 hover:bg-rose-50 dark:bg-transparent`}>
+                <button type="button" disabled={busy} onClick={() => decide("REJECT")} className={`${BUTTON} border border-rose-300 bg-white text-rose-600 hover:bg-rose-50 dark:bg-transparent`}>
                   <FiX size={13} /> Reject
                 </button>
-                <button type="button" onClick={() => setDeciding("APPROVE")} className={`${BUTTON} bg-[#273756] text-white hover:bg-[#18243a]`}>
+                <button type="button" disabled={busy} onClick={() => decide("APPROVE")} className={`${BUTTON} bg-[#273756] text-white hover:bg-[#18243a]`}>
                   <FiCheck size={13} /> Approve PO
                 </button>
               </>
@@ -331,8 +351,40 @@ export default function PurchaseOrderDetailPage() {
         />
       )}
 
+      {(po.can_decide || actions.length > 0) && (
+        <Panel title="Remarks">
+          <label className={LABEL} htmlFor="po-remark">Needed to reject or cancel; otherwise optional. It goes into the history.</label>
+          <textarea
+            id="po-remark"
+            rows={3}
+            maxLength={2000}
+            className={INPUT}
+            value={remark}
+            onChange={(e) => setRemark(e.target.value)}
+            placeholder="Add a remark for this order"
+          />
+        </Panel>
+      )}
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
+          {po.requisition && (
+            <Panel title="Requester Info">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Purchase ID">
+                  <Link href={`/procurement/requisitions/${po.requisition_id}`} className={LINK}>{po.requisition.pr_number}</Link>
+                </Field>
+                <Field label="Employee ID">{po.requisition.employee_id}</Field>
+                <Field label="Requester Name">{po.requisition.requester_name}</Field>
+                <Field label="Department">{po.requisition.department_name}</Field>
+                <Field label="Location">{po.requisition.requester_location}</Field>
+                <Field label="Required by Date">{day(po.requisition.required_by)}</Field>
+                <Field label="Company Cost">{po.requisition.company_name}</Field>
+                <Field label="Requisition Type">{po.requisition.purchase_type_label}</Field>
+              </div>
+            </Panel>
+          )}
+
           <Panel title={`Lines (${po.items?.length || 0})`}>
             <DataList
               dense
@@ -351,6 +403,15 @@ export default function PurchaseOrderDetailPage() {
                   ),
                 },
                 { header: "Qty", nowrap: true, cell: (i) => `${i.quantity} ${i.uom || ""}` },
+                {
+                  header: "Received",
+                  nowrap: true,
+                  cell: (i) => (
+                    <span className={i.received_quantity >= i.quantity ? "font-medium text-emerald-700 dark:text-emerald-400" : ""}>
+                      {i.received_quantity} of {i.quantity}
+                    </span>
+                  ),
+                },
                 { header: "Rate", align: "right", nowrap: true, cell: (i) => money(i.unit_rate) },
                 { header: "GST", align: "right", nowrap: true, cell: (i) => <>{money(i.gst_amount)}<span className={SUB}>{i.gst_rate}%</span></> },
                 { header: "Charges", align: "right", nowrap: true, cell: (i) => money(i.freight + i.other_charges) },
@@ -468,28 +529,33 @@ export default function PurchaseOrderDetailPage() {
             )}
           </Panel>
 
-          <Panel title="Vendor, Addresses and Terms">
+          <Panel title="Delivery Address">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Ship To"><span className="whitespace-pre-line">{po.ship_to}</span></Field>
+              <Field label="Bill To"><span className="whitespace-pre-line">{po.bill_to}</span></Field>
+            </div>
+          </Panel>
+
+          <Panel title="Vendor Details">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Vendor">{po.vendor_name}</Field>
-              <Field label="Vendor GSTIN">{po.vendor_gstin}</Field>
+              <Field label="Vendor Name">{po.vendor_name}</Field>
+              <Field label="GST">{po.vendor_gstin}</Field>
+              <Field label="PAN">{po.vendor?.pan}</Field>
               <Field label="Vendor Quotation">{po.vendor_reference}</Field>
-              <Field label="Quotation">
-                {canSeeList ? (
-                  <Link href={`/procurement/desk/quotations/${po.quotation_id}`} className={LINK}>{po.quotation_number}</Link>
-                ) : (
-                  po.quotation_number
-                )}
-                {po.quotation_version ? `, ${po.quotation_version}` : ""}
-              </Field>
-              <Field label="Requisition">
-                <Link href={`/procurement/requisitions/${po.requisition_id}`} className={LINK}>{po.pr_number}</Link>
-              </Field>
+              <Field label="Contact Person">{po.vendor?.contact_person}</Field>
+              <Field label="Designation">{po.vendor?.designation}</Field>
+              <Field label="Phone">{po.vendor?.mobile}</Field>
+              <Field label="Email"><span className="[overflow-wrap:anywhere]">{po.vendor?.email}</span></Field>
+              <div className="sm:col-span-2"><Field label="Address">{po.vendor_address}</Field></div>
+              <Field label="State">{po.vendor?.state}</Field>
               <Field label="Sales Order">{po.sales_order_number}</Field>
+            </div>
+          </Panel>
+
+          <Panel title="Terms">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Delivery Terms">{po.delivery_terms}</Field>
               <Field label="Warranty">{po.warranty_terms}</Field>
-              <div className="sm:col-span-2"><Field label="Vendor Address">{po.vendor_address}</Field></div>
-              <div className="sm:col-span-2 lg:col-span-1"><Field label="Bill To">{po.bill_to}</Field></div>
-              <div className="sm:col-span-2 lg:col-span-1"><Field label="Ship To">{po.ship_to}</Field></div>
             </div>
             {po.terms?.length ? (
               <ol className="mt-4 list-decimal space-y-1 border-t border-[#f3f3f3] pl-5 pt-3 text-[13px] text-slate-700 dark:border-[#17304a] dark:text-slate-300">
@@ -501,6 +567,36 @@ export default function PurchaseOrderDetailPage() {
         </div>
 
         <div className="space-y-5">
+          <Panel title="Order Summary">
+            <div className="space-y-2 text-[13px]">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[#777777] dark:text-slate-400">Paid so far</span>
+                <span className="font-medium">{money(paidTotal, po.currency)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-emerald-50 px-3 py-2.5 dark:bg-emerald-950/30">
+                <span className="font-medium text-emerald-900 dark:text-emerald-200">Total Payable</span>
+                <span className="text-[18px] font-semibold text-emerald-700 dark:text-emerald-300">
+                  {money(Math.max(0, po.grand_total - paidTotal), po.currency)}
+                </span>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel title="Linked Documents">
+            <ul className="space-y-2 text-[13px]">
+              <li className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-[#0b2034]">
+                <span className="min-w-0 truncate">Quotation from vendor{po.quotation_number ? ` ${po.quotation_number}` : ""}</span>
+                {canSeeList && (
+                  <Link href={`/procurement/desk/quotations/${po.quotation_id}`} className={LINK}>View</Link>
+                )}
+              </li>
+              <li className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-[#0b2034]">
+                <span className="min-w-0 truncate">Requisition {po.pr_number}</span>
+                <Link href={`/procurement/requisitions/${po.requisition_id}`} className={LINK}>View</Link>
+              </li>
+            </ul>
+          </Panel>
+
           <Panel title="Workflow">
             <div className="space-y-3">
               <Field label="Created">{po.created_by_name ? `${po.created_by_name}, ${day(po.po_date)}` : day(po.po_date)}</Field>
@@ -511,7 +607,7 @@ export default function PurchaseOrderDetailPage() {
               <Field label="Closed">{when(po.closed_at)}</Field>
             </div>
             <p className="mt-3 text-[11px] text-[#999999]">
-              Sending is recorded by hand; nothing is emailed to the vendor from here. Goods receipt is not part of this module.
+              Sending is recorded by hand; nothing is emailed to the vendor from here. Goods are received on Stock In (GRN), which updates the Received column.
             </p>
           </Panel>
           <ActivityHistory
@@ -529,34 +625,6 @@ export default function PurchaseOrderDetailPage() {
           />
         </div>
       </div>
-
-      <Modal isOpen={action !== null} onClose={() => !busy && setAction(null)} title={action ? `${ACTION[action]?.label || action}: ${po.po_number}` : ""}>
-        {action && (
-          <RemarksPrompt
-            title={ACTION[action]?.label || action}
-            required={ACTION[action]?.required}
-            danger={ACTION[action]?.danger}
-            confirmLabel={ACTION[action]?.label || action}
-            busy={busy}
-            onCancel={() => setAction(null)}
-            onConfirm={act}
-          />
-        )}
-      </Modal>
-
-      <Modal isOpen={deciding !== null} onClose={() => !busy && setDeciding(null)} title={deciding === "APPROVE" ? `Approve ${po.po_number}` : `Reject ${po.po_number}`}>
-        {deciding && (
-          <RemarksPrompt
-            title="Decision"
-            required={deciding === "REJECT"}
-            danger={deciding === "REJECT"}
-            confirmLabel={deciding === "APPROVE" ? "Approve" : "Reject"}
-            busy={busy}
-            onCancel={() => setDeciding(null)}
-            onConfirm={decide}
-          />
-        )}
-      </Modal>
 
       <Modal isOpen={editing} onClose={() => !busy && setEditing(false)} title={`Edit ${po.po_number}`} size="lg">
         <div className="space-y-4">

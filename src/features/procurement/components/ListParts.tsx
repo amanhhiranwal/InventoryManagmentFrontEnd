@@ -8,7 +8,7 @@ import { ReactNode, useState } from "react";
 import { ListToolbar } from "@/components/crm/ListPageShell";
 import { useCloseOnOutsideClick } from "@/components/crm/useCloseOnOutsideClick";
 
-import type { Option, Requisition } from "../api/procurement.api";
+import type { Option, PurchaseOrder, Requisition } from "../api/procurement.api";
 import { INPUT, LABEL, initials } from "./shared";
 
 export type ListFilters = { priority: string; purchase_type: string };
@@ -106,8 +106,23 @@ export function RequestorCell({ row }: { row: Requisition }) {
   );
 }
 
+/** The vendor of a purchase order, with their email and where they are. */
+export function VendorCell({ row }: { row: PurchaseOrder }) {
+  return (
+    <>
+      <span className="font-medium">{row.vendor_name}</span>
+      {row.vendor_email && <span className={`${SUB} [overflow-wrap:anywhere]`}>{row.vendor_email}</span>}
+      {row.vendor_location && <span className={SUB}>{row.vendor_location}</span>}
+    </>
+  );
+}
+
 /** Who has it now: the approver while waiting, else procurement's person. */
-export function AssignedCell({ row }: { row: Requisition }) {
+export function AssignedCell({
+  row,
+}: {
+  row: { waiting_on?: { approver_label?: string | null } | null; assigned_name?: string | null };
+}) {
   const name = row.waiting_on?.approver_label || row.assigned_name;
   if (!name) return <>—</>;
   return (

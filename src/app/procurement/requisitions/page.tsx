@@ -390,7 +390,7 @@ export default function PreRequisitionsPage() {
 
       <Modal isOpen={cancelling !== null} onClose={() => !busy && setCancelling(null)} title={cancelling ? `Cancel ${cancelling.pr_number}` : ""}>
         {cancelling && (
-          <RemarksPrompt title={`Cancel ${cancelling.pr_number}`} confirmLabel="Cancel Requisition" danger busy={busy} onCancel={() => setCancelling(null)} onConfirm={cancel} />
+          <RemarksPrompt title={`Cancel ${cancelling.pr_number}`} required={cancelling.status !== "DRAFT"} confirmLabel="Cancel Requisition" danger busy={busy} onCancel={() => setCancelling(null)} onConfirm={cancel} />
         )}
       </Modal>
     </ListPage>
