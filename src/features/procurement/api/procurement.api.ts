@@ -405,7 +405,6 @@ export const savePurchaseRequisitionApi = async (payload: RequisitionPayload, id
 export const decidePurchaseApi = async (id: number, decision: "APPROVE" | "REJECT", remarks: string): Promise<Answer> =>
   (await api.post(`/api/v1/purchase-requisitions/${id}/purchase/decision`, { decision, remarks })).data;
 export const getApprovalQueueApi = async (): Promise<{
-  pending: Requisition[];
   /** Purchase requisitions waiting on this person. */
   purchases: Requisition[];
   decided: Requisition[];
