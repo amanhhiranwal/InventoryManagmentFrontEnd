@@ -2,8 +2,8 @@
 
 /**
  * A purchase requisition. While it is a draft, procurement settles what
- * stock does not cover - quantities, tax, estimated prices and delivery
- * addresses - and sends it for approval by amount. After that it is the
+ * stock does not cover - quantities, tax, estimated prices and the delivery
+ * address - and sends it for approval by amount. After that it is the
  * summary, decided here by whoever the approval waits on, and the start of
  * the purchase order once approved. A rejected one stays a summary until
  * Edit & Resubmit. A draft raised without a pre-requisition is edited on its
@@ -14,7 +14,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiArrowLeft, FiBox, FiCheck, FiCheckCircle, FiDownload, FiEdit2, FiGitBranch, FiInfo, FiPlus, FiSend, FiX } from "react-icons/fi";
+import { FiArrowLeft, FiBox, FiCheck, FiCheckCircle, FiDownload, FiEdit2, FiGitBranch, FiInfo, FiMapPin, FiPlus, FiSend, FiX } from "react-icons/fi";
 
 import { ProcessStep, SectionCard } from "@/components/crm/DetailSections";
 import FormPageHeader, { DraftButton } from "@/components/crm/FormPageHeader";
@@ -29,18 +29,22 @@ import {
   submitPurchaseApi,
   type DeliveryWarehouse,
   type Requisition,
+  type RequisitionItem,
 } from "@/features/procurement/api/procurement.api";
 import AllocateStockModal from "@/features/procurement/components/AllocateStockModal";
 import { ApprovalBanner } from "@/features/procurement/components/ApprovalAndActivity";
-import { BudgetCheck, COLUMN_CARD, InfoColumns, PrSummary, ProjectInformation, Remarks } from "@/features/procurement/components/PreRequisitionParts";
+import { BudgetCheck, COLUMN_CARD, DeliveryInfo, InfoColumns, PrSummary, ProjectInformation, Remarks } from "@/features/procurement/components/PreRequisitionParts";
 import PurchaseRequisitionForm from "@/features/procurement/components/PurchaseRequisitionForm";
 import {
-  CELL,
-  DeliveryCell,
+  DeliveryAddressFields,
+  LINE_BOX,
+  LINE_HEAD,
   QtyStepper,
+  TaxBox,
   deliveryBody,
-  deliveryMissing,
+  deliveryIssue,
   deliveryOf,
+  shareDelivery,
   type Delivery,
 } from "@/features/procurement/components/RequestFields";
 import { ErrorState, Loading, PurchasePill, day, money, when } from "@/features/procurement/components/shared";
@@ -50,7 +54,8 @@ import { useUIStore } from "@/lib/store/ui.store";
 const WHITE = "flex h-9 items-center gap-1.5 rounded-lg bg-white px-3.5 text-[13px] font-medium text-[#141414] hover:bg-slate-50 disabled:opacity-50 dark:border dark:border-[#17304a] dark:bg-[#071929] dark:text-slate-200";
 const NAVY = "flex h-9 items-center gap-1.5 rounded-lg bg-[#243454] px-3.5 text-[13px] font-medium text-white hover:bg-[#18243a] disabled:opacity-50";
 const SMALL = "flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium";
-const GRID = "xl:grid-cols-[28px_minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.9fr)_104px_60px_96px_minmax(0,1.3fr)]";
+/* The design's table: S.No, product, specification, category, qty, tax, price. */
+const GRID = "md:grid-cols-[52px_minmax(96px,1.1fr)_minmax(108px,1.3fr)_minmax(100px,1.1fr)_116px_92px_112px]";
 const CRUMB = "hover:text-[#233353] hover:underline dark:hover:text-sky-300";
 
 type Draft = {
@@ -62,15 +67,17 @@ type Draft = {
 };
 
 const draftsOf = (pr: Requisition): Draft[] =>
-  (pr.items || [])
-    .filter((item) => (item.to_procure || 0) > 0)
-    .map((item) => ({
-      id: item.id!,
-      quantity: String(item.to_procure),
-      tax_percent: item.tax_percent != null ? String(item.tax_percent) : "18",
-      est_unit_price: item.est_unit_price != null ? String(item.est_unit_price) : "",
-      delivery: deliveryOf(item),
-    }));
+  shareDelivery(
+    (pr.items || [])
+      .filter((item) => (item.to_procure || 0) > 0)
+      .map((item) => ({
+        id: item.id!,
+        quantity: String(item.to_procure),
+        tax_percent: item.tax_percent != null ? String(item.tax_percent) : "18",
+        est_unit_price: item.est_unit_price != null ? String(item.est_unit_price) : "",
+        delivery: deliveryOf(item),
+      })),
+  );
 
 const lineAmount = (line: Draft) =>
   (Number(line.quantity) || 0) * (Number(line.est_unit_price) || 0) * (1 + (Number(line.tax_percent) || 0) / 100);
@@ -144,6 +151,16 @@ export default function PurchaseRequisitionPage() {
   const cancelled = stage === "CANCELLED";
 
   const set = (lineId: number, patch: Partial<Draft>) => setLines((c) => c.map((l) => (l.id === lineId ? { ...l, ...patch } : l)));
+  /* One address for the requisition; each line carries it. */
+  const setDelivery = (delivery: Delivery) => setLines((c) => c.map((l) => ({ ...l, delivery })));
+  /* As saved, for the summary: one block for each address and whose it is. */
+  const places = new Map<string, { item: RequisitionItem; products: string[] }>();
+  for (const line of lines) {
+    const item = items.get(line.id);
+    if (!item) continue;
+    const key = [item.delivery_location, item.delivery_address].filter(Boolean).join("\n");
+    places.set(key, { item, products: [...(places.get(key)?.products || []), item.product_name] });
+  }
 
   const payload = () =>
     lines.map((line) => ({
@@ -166,10 +183,10 @@ export default function PurchaseRequisitionPage() {
 
   const save = async (send: boolean) => {
     if (send) {
-      const missing = lines.find((l) => !(Number(l.est_unit_price) > 0) || deliveryMissing(l.delivery));
-      if (missing) {
-        return addToast(`${items.get(missing.id)?.product_name}: enter the estimated price and delivery address.`, "error");
-      }
+      const unpriced = lines.find((l) => !(Number(l.est_unit_price) > 0));
+      if (unpriced) return addToast(`${items.get(unpriced.id)?.product_name}: enter the estimated price.`, "error");
+      const issue = deliveryIssue(lines.map((l) => ({ name: items.get(l.id)?.product_name || "", delivery: l.delivery })));
+      if (issue) return addToast(issue, "error");
     }
     setBusy(send ? "send" : "save");
     try {
@@ -371,65 +388,76 @@ export default function PurchaseRequisitionPage() {
 
           <ProjectInformation pr={pr} />
 
+          {lines.length > 0 && (
+            <SectionCard icon={<FiMapPin size={15} />} title="Delivery Address">
+              {editable ? (
+                <DeliveryAddressFields lines={lines.map((line) => line.delivery)} stores={stores} onChange={setDelivery} />
+              ) : (
+                <div className="space-y-5 divide-y divide-[#f3f3f3] [&>*+*]:pt-5 dark:divide-[#17304a]">
+                  {[...places].map(([key, place]) => (
+                    <DeliveryInfo key={key} item={place.item} products={places.size > 1 ? place.products : undefined} />
+                  ))}
+                </div>
+              )}
+            </SectionCard>
+          )}
+
           <SectionCard icon={<FiBox size={15} />} title="Items to Procure">
-            <div className="rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
-              <div className={`hidden gap-2 border-b border-[#e4e4e4] px-3 py-3 text-[12px] text-[#777777] xl:grid dark:border-[#17304a] ${GRID}`} aria-hidden>
-                <span>S.No</span><span>Product</span><span>Specification</span><span>Category</span><span>Qty</span><span>Tax %</span><span>Est. Price</span><span>Delivery Address</span>
+            <div className="overflow-x-auto rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
+              <div className="md:min-w-[712px]">
+                <div className={`hidden border-b border-[#e4e4e4] text-[12px] text-[#777777] md:grid dark:border-[#17304a] dark:text-slate-400 ${GRID}`} aria-hidden>
+                  {["S.No", "Product", "Specification", "Category", "Qty", "Tax", "EST. Price"].map((heading, i) => (
+                    <span key={heading} className={`${LINE_HEAD} ${i ? "" : "text-center"}`}>{heading}</span>
+                  ))}
+                </div>
+                {lines.length === 0 && <p className="px-3 py-4 text-[12px] text-slate-400">Everything is covered from stock.</p>}
+                <ol className="max-md:divide-y max-md:divide-[#f3f3f3] md:py-1.5 dark:max-md:divide-[#17304a]">
+                  {lines.map((line, i) => {
+                    const item = items.get(line.id)!;
+                    const name = item.product_name;
+                    const label = "mb-1 block text-[11px] text-[#777777] md:sr-only";
+                    const text = "text-[12px] text-[#141414] [overflow-wrap:anywhere] dark:text-slate-200";
+                    const cell = "col-span-2 min-w-0 md:col-span-1 md:px-2.5";
+                    return (
+                      <li key={line.id} className={`grid grid-cols-2 items-center gap-2 px-3 py-3 md:gap-0 md:px-0 md:py-2 ${GRID}`}>
+                        <span className={`${cell} text-[12px] md:text-center`}>
+                          <span className="md:hidden">Item </span>{i + 1}
+                        </span>
+                        <span className={cell}>
+                          <span className="block text-[13px] font-semibold text-[#141414] [overflow-wrap:anywhere] dark:text-white">{name}</span>
+                          <span className="block text-[11px] text-[#777777]">{item.sku}</span>
+                        </span>
+                        <span className={`${cell} whitespace-pre-line ${text}`}>{item.specification || "—"}</span>
+                        <span className={`${cell} ${text}`}>{item.category || "—"}</span>
+                        <div className={cell}>
+                          <span className={label}>Qty</span>
+                          {editable ? (
+                            <QtyStepper bare name={name} min={1} value={line.quantity} onChange={(quantity) => set(line.id, { quantity })} />
+                          ) : (
+                            <span className="text-[12px]">{line.quantity} {item.uom}</span>
+                          )}
+                        </div>
+                        <label className="block min-w-0 md:px-2.5">
+                          <span className={label}>Tax %<span className="sr-only"> of {name}</span></span>
+                          {editable ? (
+                            <TaxBox value={line.tax_percent} onChange={(tax_percent) => set(line.id, { tax_percent })} />
+                          ) : (
+                            <span className="text-[12px]">{line.tax_percent}%</span>
+                          )}
+                        </label>
+                        <label className="block min-w-0 md:px-2.5">
+                          <span className={label}>Est. price<span className="sr-only"> per unit of {name}</span></span>
+                          {editable ? (
+                            <input className={LINE_BOX} type="number" min="0" step="any" placeholder="-" value={line.est_unit_price} onChange={(e) => set(line.id, { est_unit_price: e.target.value })} />
+                          ) : (
+                            <span className="text-[12px] tabular-nums">{line.est_unit_price ? money(Number(line.est_unit_price)) : "—"}</span>
+                          )}
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ol>
               </div>
-              {lines.length === 0 && <p className="px-3 py-4 text-[12px] text-slate-400">Everything is covered from stock.</p>}
-              <ol className="divide-y divide-[#f3f3f3] dark:divide-[#17304a]">
-                {lines.map((line, i) => {
-                  const item = items.get(line.id)!;
-                  const name = item.product_name;
-                  const label = "mb-1 block text-[11px] text-[#777777] xl:sr-only";
-                  const text = "text-[12px] text-[#555555] dark:text-slate-300";
-                  return (
-                    <li key={line.id} className={`grid grid-cols-2 items-start gap-2 px-3 py-3 ${GRID}`}>
-                      <span className="col-span-2 text-[12px] xl:col-span-1 xl:pt-1.5">{i + 1}</span>
-                      <span className="col-span-2 xl:col-span-1">
-                        <span className="block text-[12px] font-semibold text-[#141414] dark:text-white">{name}</span>
-                        <span className="block text-[11px] text-[#777777]">{item.sku}</span>
-                      </span>
-                      <span className={`col-span-2 whitespace-pre-line xl:col-span-1 ${text}`}>{item.specification || "—"}</span>
-                      <span className={`col-span-2 xl:col-span-1 ${text}`}>{item.category || "—"}</span>
-                      <div className="col-span-2 xl:col-span-1">
-                        <span className="mb-1 block text-[11px] text-[#777777] xl:sr-only">Qty</span>
-                        {editable ? (
-                          <QtyStepper name={name} min={1} value={line.quantity} onChange={(quantity) => set(line.id, { quantity })} />
-                        ) : (
-                          <span className="text-[12px]">{line.quantity} {item.uom}</span>
-                        )}
-                      </div>
-                      <label className="block">
-                        <span className={label}>Tax %<span className="sr-only"> of {name}</span></span>
-                        {editable ? (
-                          <input className={CELL} type="number" min="0" max="100" step="any" value={line.tax_percent} onChange={(e) => set(line.id, { tax_percent: e.target.value })} />
-                        ) : (
-                          <span className="text-[12px]">{line.tax_percent}%</span>
-                        )}
-                      </label>
-                      <label className="block">
-                        <span className={label}>Est. price<span className="sr-only"> per unit of {name}</span></span>
-                        {editable ? (
-                          <input className={CELL} type="number" min="0" step="any" placeholder="Per unit" value={line.est_unit_price} onChange={(e) => set(line.id, { est_unit_price: e.target.value })} />
-                        ) : (
-                          <span className="text-[12px] tabular-nums">{line.est_unit_price ? money(Number(line.est_unit_price)) : "—"}</span>
-                        )}
-                      </label>
-                      <div className="col-span-2 xl:col-span-1">
-                        {editable ? (
-                          <DeliveryCell name={name} stores={stores} value={line.delivery} onChange={(delivery) => set(line.id, { delivery })} />
-                        ) : (
-                          <p className={`whitespace-pre-line ${text}`}>
-                            <span className="font-medium text-[#141414] dark:text-white">{item.delivery_location || "—"}</span>
-                            {item.delivery_address ? `\n${item.delivery_address}` : ""}
-                          </p>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ol>
             </div>
           </SectionCard>
         </div>
