@@ -322,6 +322,9 @@ export interface RequisitionMeta {
   companies: CompanyOption[];
   warehouses: DeliveryWarehouse[];
   matrix: ApprovalMatrix;
+  /** The number a new pre-requisition would get. A preview: whoever saves
+   *  first gets it, and the saved message says which was given. */
+  next_number?: string;
   me: {
     id: string | null;
     name: string;

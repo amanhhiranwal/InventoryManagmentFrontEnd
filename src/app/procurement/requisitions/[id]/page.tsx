@@ -148,7 +148,9 @@ export default function RequisitionDetailPage() {
         setPr((await decideRequisitionApi(pr.id, kind, remarks)).data);
       }
       setRemark("");
-      addToast(kind === "APPROVE" ? "Approved." : kind === "RETURN" ? "Rejected, and the requester has been told." : "Requisition cancelled.", "success");
+      /* Named, so it is clear which request was decided. */
+      const done = kind === "APPROVE" ? "approved." : kind === "RETURN" ? "rejected, and the requester has been told." : "cancelled.";
+      addToast(`${pr.pr_number} ${done}`, "success");
     } catch {
       /* The reason is shown by the API client; what was written stays. */
     } finally {

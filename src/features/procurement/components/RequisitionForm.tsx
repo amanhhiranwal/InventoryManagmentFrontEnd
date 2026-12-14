@@ -123,7 +123,7 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
     if (meta.companies.length && !header.company_id) return "Select the company cost.";
     if (!type) return "Select the requisition type.";
     if (type === "PROJECT" && !project) return "Select the project.";
-    if (type === "OTHER" && !header.purchase_type_other.trim()) return "Specify the requisition type.";
+    if (type === "OTHER" && !header.purchase_type_other.trim()) return "Please specify the requisition type.";
     if (meta.departments.length && !header.department_id) return "Select the department.";
     const used = lines.filter((line) => line.product_name.trim());
     if (!used.length) return "Add at least one product.";
@@ -192,7 +192,7 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
           <FormSectionBlock first icon={<FiInfo />} title="Requester Information">
             <div className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
               <dl className="space-y-3">
-                <Info label="Procurement Request ID">{existing ? `#${existing.pr_number}` : "Given on saving"}</Info>
+                <Info label="Procurement Request ID">{existing || meta.next_number ? `#${existing?.pr_number || meta.next_number}` : ""}</Info>
                 <Info label="Employee ID">{existing?.employee_id || meta.me.employee_id}</Info>
                 <Info label="Requester Name">{existing?.requester_name || meta.me.name}</Info>
               </dl>
@@ -266,13 +266,13 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
                 </select>
               </div>
               {type === "OTHER" && (
-                <div>
-                  <label className={LABEL} htmlFor="pr-type-other">Specify Requisition Type *</label>
+                /* Directly under Requisition Type, not beside it. */
+                <div className="md:col-start-1">
+                  <label className={LABEL} htmlFor="pr-type-other">Please Specify Requisition Type *</label>
                   <input
                     id="pr-type-other"
                     className={FIELD}
                     maxLength={150}
-                    placeholder="What is this requisition for?"
                     value={header.purchase_type_other}
                     onChange={(e) => set("purchase_type_other", e.target.value)}
                   />
