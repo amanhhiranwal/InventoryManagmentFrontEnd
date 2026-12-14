@@ -2,9 +2,10 @@
 
 /**
  * Pre-Requisition: the requests this person raised or approves as manager
- * (procurement also every approved one, a super admin all), by tab - and
- * "To Approve", the requisitions, purchase requisitions and orders waiting
- * on them. The decision itself is made on the record's own page; the server
+ * (procurement also every approved one, a super admin all), by tab. A
+ * pre-requisition waiting on them is under Pending; "To Approve" is only for
+ * the purchase requisitions and orders waiting on them, which that list does
+ * not hold. The decision itself is made on the record's own page; the server
  * decides what each person may see and do.
  */
 
@@ -40,7 +41,7 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 const PAGE_SIZE = 20;
 
-/** The tab of things waiting on the signed-in person's approval. */
+/** The tab of purchases waiting on the signed-in person's approval. */
 const WAITING = "WAITING_ON_ME";
 
 const TABS = [
@@ -77,17 +78,17 @@ const Chip = ({ children }: { children: React.ReactNode }) => (
   </span>
 );
 
-/** PRs and requests waiting on this person, newest first. */
-const waitingColumns = (kind: "request" | "purchase"): Column<Requisition>[] => [
+/** Purchase requisitions waiting on this person, newest first. */
+const WAITING_PURCHASES: Column<Requisition>[] = [
   {
-    header: kind === "purchase" ? "Purchase Requisition" : "Pre-Requisition",
+    header: "Purchase Requisition",
     primary: true,
     cell: (row) => (
       <>
-        <Link href={`/procurement/requisitions/${row.id}${kind === "purchase" ? "/purchase" : ""}`} className={NUMBER}>
-          {kind === "purchase" ? row.purchase_number : row.pr_number}
+        <Link href={`/procurement/requisitions/${row.id}/purchase`} className={NUMBER}>
+          {row.purchase_number}
         </Link>
-        <span className={SUB}>{kind === "purchase" ? row.pr_number : row.purchase_type_label}</span>
+        <span className={SUB}>{row.pr_number}</span>
       </>
     ),
   },
@@ -101,9 +102,7 @@ const waitingColumns = (kind: "request" | "purchase"): Column<Requisition>[] => 
     ),
   },
   { header: "Required By", nowrap: true, cell: (row) => day(row.required_by) },
-  kind === "purchase"
-    ? { header: "Estimate", align: "right", nowrap: true, primary: true, cell: (row) => money(row.estimated_total) }
-    : { header: "Waiting", nowrap: true, primary: true, cell: (row) => `${row.pending_days} day${row.pending_days === 1 ? "" : "s"}` },
+  { header: "Estimate", align: "right", nowrap: true, primary: true, cell: (row) => money(row.estimated_total) },
 ];
 
 /** POs waiting on this person: the amount approval. */
@@ -128,7 +127,7 @@ const WAITING_POS: Column<PurchaseOrder>[] = [
   { header: "Amount", align: "right", nowrap: true, primary: true, cell: (po) => money(po.grand_total, po.currency) },
 ];
 
-type Waiting = { pending: Requisition[]; purchases: Requisition[]; purchase_orders: PurchaseOrder[] };
+type Waiting = { purchases: Requisition[]; purchase_orders: PurchaseOrder[] };
 
 export default function PreRequisitionsPage() {
   const router = useRouter();
@@ -194,7 +193,7 @@ export default function PreRequisitionsPage() {
         ["pre-requisitions", params],
         () => Promise.all([getApprovalQueueApi(), getMyRequisitionsApi(params)]),
         ([queue, answer]) => {
-          setWaiting({ pending: queue.pending, purchases: queue.purchases || [], purchase_orders: queue.purchase_orders || [] });
+          setWaiting({ purchases: queue.purchases || [], purchase_orders: queue.purchase_orders || [] });
           setList(answer);
           setSelected(new Set());
           setLoading(false);
@@ -227,7 +226,7 @@ export default function PreRequisitionsPage() {
     }
   };
 
-  const waitingCount = waiting ? waiting.pending.length + waiting.purchases.length + waiting.purchase_orders.length : 0;
+  const waitingCount = waiting ? waiting.purchases.length + waiting.purchase_orders.length : 0;
   const summary = list?.summary;
   const change = summary ? percentChange(summary.this_month, summary.last_month) : null;
   const rows = list?.data || [];
@@ -310,13 +309,13 @@ export default function PreRequisitionsPage() {
     },
   ];
 
-  const requestTable = (kind: "request" | "purchase", items: Requisition[], dense: boolean) => (
+  const purchaseTable = (dense: boolean) => (
     <DataList
       dense={dense}
-      rows={items}
-      columns={waitingColumns(kind)}
+      rows={waiting?.purchases || []}
+      columns={WAITING_PURCHASES}
       rowKey={(row) => row.id}
-      rowHref={(row) => `/procurement/requisitions/${row.id}${kind === "purchase" ? "/purchase" : ""}`}
+      rowHref={(row) => `/procurement/requisitions/${row.id}/purchase`}
     />
   );
   const orderTable = (dense: boolean) => (
@@ -329,8 +328,7 @@ export default function PreRequisitionsPage() {
     />
   );
   const queues = [
-    { title: "Pre-requisitions", count: waiting?.pending.length ?? 0, table: (dense: boolean) => requestTable("request", waiting?.pending || [], dense) },
-    { title: "Purchase requisitions", count: waiting?.purchases.length ?? 0, table: (dense: boolean) => requestTable("purchase", waiting?.purchases || [], dense) },
+    { title: "Purchase requisitions", count: waiting?.purchases.length ?? 0, table: purchaseTable },
     { title: "Purchase orders", count: waiting?.purchase_orders.length ?? 0, table: orderTable },
   ].filter((queue) => queue.count > 0);
 
