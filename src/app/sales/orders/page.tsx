@@ -66,7 +66,6 @@ import {
   SalesOrderStatus as CanonicalSalesOrderStatus,
   createSalesOrderApi,
   getSalesOrderApi,
-  getSalesOrdersApi,
   getSalesOrdersPageApi,
   updateSalesOrderApi,
   nextSalesOrderStatuses,
@@ -1328,6 +1327,7 @@ export default function OrdersListPage() {
         setEditingOrderId(saved.id);
         setEditingOrderStatus(String(saved.status || ""));
         setShowCreateOrder(true);
+        return true;
       } catch (error: any) {
         console.error(error);
 
@@ -1335,6 +1335,7 @@ export default function OrdersListPage() {
           error?.response?.data?.detail || "Unable to open this order.",
           "error",
         );
+        return false;
       }
     },
     [addToast],
@@ -1351,7 +1352,7 @@ export default function OrdersListPage() {
      Two ways in, differing only in whether the products come too:
 
        ?duplicate=<id>   the whole order again, lines and all
-       ?repeat=<name>    that customer's last order, without its products
+       ?repeat=<id>      the same order's details, without its products
 
      Neither carries anything that identifies the original - its number,
      the customer's PO, the dates or what has been paid - because this is
@@ -1360,9 +1361,12 @@ export default function OrdersListPage() {
 
   const prefillFromOrder = useCallback(
     async (id: string, withProducts: boolean) => {
-      await openOrderForEdit(id);
+      if (!(await openOrderForEdit(id))) return false;
 
       setEditingOrderId(null);
+      /* A new order's terms are open, whatever stage the copied one reached. */
+      setTermsLocked(false);
+      setAttachments([]);
 
       setNewOrder((current) => ({
         ...current,
@@ -1374,9 +1378,18 @@ export default function OrdersListPage() {
         remarks: "",
       }));
 
-      if (!withProducts) setSelectedProducts([]);
+      if (!withProducts) {
+        setSelectedProducts([]);
+        /* The charges and discount were the price of those goods. */
+        setFreightCharges(0);
+        setShiftingCharges(0);
+        setInstallationLumpsum(0);
+        setOrcInput(0);
+        setDiscountInput(null);
+      }
 
       setAdvanceReceived(0);
+      return true;
     },
     [openOrderForEdit],
   );
@@ -1384,78 +1397,32 @@ export default function OrdersListPage() {
   const duplicateParam = searchParams.get("duplicate");
   const repeatParam = searchParams.get("repeat");
 
-  const duplicateHandled = useRef("");
-
-  useEffect(() => {
-    if (!duplicateParam || duplicateHandled.current === duplicateParam) return;
-
-    duplicateHandled.current = duplicateParam;
-
-    prefillFromOrder(duplicateParam, true)
-      .then(() =>
-        addToast(
-          "Copied from the previous order. Check the products and dates before saving.",
-          "info",
-        ),
-      )
-      .finally(() => router.replace("/sales/orders"));
-  }, [duplicateParam, prefillFromOrder, router, addToast]);
-
-  /* Guards against running twice for the same customer, which a re-render
+  /* Guards against running twice for the same order, which a re-render
      would otherwise do. The parameter is cleared at the end rather than the
      start: clearing it first re-renders, and the prefill was being thrown
      away half-finished. */
-  const repeatHandled = useRef("");
+  const copyHandled = useRef("");
 
   useEffect(() => {
-    if (!repeatParam || repeatHandled.current === repeatParam) return;
+    const source = duplicateParam || repeatParam;
+    const key = `${duplicateParam ? "duplicate" : "repeat"}:${source}`;
 
-    repeatHandled.current = repeatParam;
+    if (!source || copyHandled.current === key) return;
 
-    (async () => {
-      try {
-        const all = await getSalesOrdersApi();
+    copyHandled.current = key;
 
-        /* Their most recent order is the best record of who they are:
-           it already holds the addresses and registration numbers in the
-           shape this form wants. */
-        const wanted = repeatParam.trim().toLowerCase();
-
-        /* Matched on either name the order carries. It records the
-           organisation and the person separately, and the customer page
-           may send us whichever of the two it holds. */
-        const theirs = (all || [])
-          .filter((order) =>
-            [order.company_name, order.customer_name].some(
-              (name) => (name || "").trim().toLowerCase() === wanted,
-            ),
-          )
-          .sort((a, b) => Number(b.id) - Number(a.id));
-
-        if (!theirs.length) {
-          addToast(
-            `No earlier order for ${repeatParam} — starting a blank one.`,
-            "info",
-          );
-          setShowCreateOrder(true);
-        } else {
-          await prefillFromOrder(String(theirs[0].id), false);
-
-          addToast(
-            `Details carried over from ${theirs[0].order_number}. Add the products for this order.`,
-            "info",
-          );
-        }
-      } catch (error) {
-        console.error(error);
-
-        addToast("Could not read this customer's earlier orders.", "error");
-        setShowCreateOrder(true);
-      } finally {
-        router.replace("/sales/orders");
-      }
-    })();
-  }, [repeatParam, prefillFromOrder, router, addToast]);
+    prefillFromOrder(source, Boolean(duplicateParam))
+      .then((copied) => {
+        if (!copied) return;
+        addToast(
+          duplicateParam
+            ? "Copied from the previous order. Check the products and dates before saving."
+            : "Details carried over from their last order. Add the products for this order.",
+          "info",
+        );
+      })
+      .finally(() => router.replace("/sales/orders"));
+  }, [duplicateParam, repeatParam, prefillFromOrder, router, addToast]);
 
   /* A customer who has never ordered has no previous order to carry
      details across from, but the customer record holds the same facts -
@@ -1488,7 +1455,8 @@ export default function OrdersListPage() {
           phone: customer.phone || "",
           gst: customer.gst || "",
           pan: customer.pan || "",
-          coi: customer.coi || "",
+          /* The form calls the certificate of incorporation number "cin". */
+          cin: customer.coi || "",
           state: customer.state || "",
           designation: customer.designation || "",
 

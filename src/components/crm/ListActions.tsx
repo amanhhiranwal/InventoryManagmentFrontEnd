@@ -126,6 +126,7 @@ export default function ListActionsMenu<Row>({
   rows,
   extra,
   server,
+  fetchRows,
 }: {
   /** The screen, as it should read in the exported file's name. */
   name: string;
@@ -141,6 +142,9 @@ export default function ListActionsMenu<Row>({
       person sees, not the rows on screen), offered only with the
       permission ticked on Roles & Access; the server checks it again. */
   server?: { path: string; permission: string };
+  /** For a list shown a page at a time: reads every matching row, so Export
+      Data is not just the page on screen. */
+  fetchRows?: () => Promise<Row[]>;
 }) {
   const { addToast } = useUIStore();
   const [open, setOpen] = useState(false);
@@ -178,6 +182,20 @@ export default function ListActionsMenu<Row>({
     }
   };
 
+  const exportAll = async () => {
+    setDownloading(true);
+    try {
+      const all = fetchRows ? await fetchRows() : rows;
+      exportRows(name, columns, all);
+      close();
+      addToast(`${all.length} ${all.length === 1 ? "record" : "records"} exported.`, "success");
+    } catch {
+      /* the API client shows why it failed */
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Nothing to offer: no menu rather than an empty one.
   if (!mayExport && !extra) return null;
 
@@ -206,17 +224,10 @@ export default function ListActionsMenu<Row>({
           ) : (
             <DropdownButton
               icon={<FiDownload size={14} />}
-              disabled={rows.length === 0}
-              onClick={() => {
-                exportRows(name, columns, rows);
-                close();
-                addToast(
-                  `${rows.length} ${rows.length === 1 ? "record" : "records"} exported.`,
-                  "success",
-                );
-              }}
+              disabled={rows.length === 0 || downloading}
+              onClick={exportAll}
             >
-              Export Data
+              {downloading ? "Preparing file..." : "Export Data"}
             </DropdownButton>
           )}
         </DropdownMenu>
