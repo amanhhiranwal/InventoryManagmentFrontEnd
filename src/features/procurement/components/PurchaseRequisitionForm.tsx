@@ -34,7 +34,7 @@ import {
   LINE_BOX,
   LINE_HEAD,
   PriorityChips,
-  PurchaseTypeFields,
+  RequisitionTypeFields,
   QtyStepper,
   TaxBox,
   deliveryBody,
@@ -181,6 +181,12 @@ export default function PurchaseRequisitionForm({
 
   const today = toDateInput(new Date());
   const type = header.purchase_type;
+  /* The same types as a pre-requisition. A draft saved earlier under another
+     type still shows it. */
+  const offered = meta.pre_requisition_types;
+  const types = offered.some((t) => t.value === existing?.purchase_type)
+    ? offered
+    : [...offered, ...meta.purchase_types.filter((t) => t.value === existing?.purchase_type)];
   const projects = meta.projects.filter((p) => !p.company_id || p.company_id === header.company_id);
   const project = projects.find((p) => String(p.id) === header.project_id);
   const stores = meta.warehouses.filter((w) => w.company_id === header.company_id);
@@ -200,7 +206,7 @@ export default function PurchaseRequisitionForm({
   const problem = (): string | null => {
     if (!header.required_by) return "Enter the required by date.";
     if (header.required_by < today && !existing) return "Required by date cannot be before today.";
-    if (meta.companies.length && !header.company_id) return "Select the company.";
+    if (meta.companies.length && !header.company_id) return "Select the company cost.";
     if (!type) return "Select the requisition type.";
     if (type === "OTHER" && !header.purchase_type_other.trim()) return "Specify the requisition type.";
     if (type === "SALES_ORDER" && !header.sales_order_id) return "Pick the sales order.";
@@ -323,7 +329,7 @@ export default function PurchaseRequisitionForm({
                 <DateBox id="prq-required" min={today} className={FIELD} value={header.required_by} onChange={(value) => set("required_by", value)} />
               </div>
               <div>
-                <label className={LABEL} htmlFor="prq-company">Company Name *</label>
+                <label className={LABEL} htmlFor="prq-company">Company Cost *</label>
                 <select
                   id="prq-company"
                   className={FIELD}
@@ -340,11 +346,9 @@ export default function PurchaseRequisitionForm({
                   ))}
                 </select>
               </div>
-              <PurchaseTypeFields
+              <RequisitionTypeFields
                 idPrefix="prq"
-                label="Requisition Type"
-                placeholder="Select here"
-                types={meta.purchase_types}
+                types={types}
                 value={type}
                 other={header.purchase_type_other}
                 onChange={(value) => set("purchase_type", value)}

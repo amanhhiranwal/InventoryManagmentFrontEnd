@@ -1,26 +1,28 @@
 "use client";
 
-/* New Purchase Order, filled in like a New Sales Order: who it is for and
- * from, the products and their prices, the payment schedule, the addresses
- * and the terms. The server works out every figure again, builds the
- * instalments, and records the requisition and quotation behind the PO, so
- * approvals by amount, payments and Stock In run as for any other PO.
+/* Create Purchase Order, laid out as the design. The PR ID is chosen first and
+ * brings who asked, where it goes and what to buy; then the vendor and their
+ * bank, who to contact there and the payment terms, with the summary and
+ * documents beside them. The server works out every figure again and builds
+ * the instalments, so approvals, payments and Stock In run as for any PO.
  * Needs purchase_order.manage and procurement.manage; the server checks. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FiBox, FiCreditCard, FiFileText, FiMapPin, FiPlus, FiTrash2, FiTruck, FiUser } from "react-icons/fi";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { FiBox, FiFile, FiInfo, FiMapPin, FiPlus, FiTrash2, FiUploadCloud, FiUser, FiUserCheck, FiX } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { ATTACHMENT_ACCEPT, uploadAttachments, type StoredAttachment } from "@/features/attachments/attachments.api";
 import { toDateInput } from "@/lib/datetime";
+import { digits, emailError, mobileError } from "@/lib/fieldChecks";
+import { DIAL_CODES } from "@/lib/regions";
 import { useUIStore } from "@/lib/store/ui.store";
 
 import {
   createDirectPurchaseOrderApi,
   getProcurementMetaApi,
-  getPurchaseOrderCatalogueApi,
   getPurchaseOrderFormMetaApi,
   getPurchaseOrderRequisitionPrefillApi,
   getPurchaseOrderRequisitionsApi,
@@ -28,7 +30,6 @@ import {
   getVendorApi,
   purchaseOrderActionApi,
   vendorOptionsApi,
-  type CatalogueItem,
   type ProcurementMeta,
   type PurchaseOrderFormMeta,
   type QuotedLine,
@@ -38,72 +39,77 @@ import {
   type Vendor,
 } from "../api/procurement.api";
 import PaymentTermsFields, { EMPTY_TERMS, previewInstalments, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
-import { PurchaseTypeFields } from "./RequestFields";
-import { ErrorState, Field, Loading, day, money } from "./shared";
+import { InfoRow, PrSummary } from "./PreRequisitionParts";
+import VendorBankDetails from "./VendorBankDetails";
+import {
+  CELL,
+  DeliveryAddressFields,
+  LINE_BOX,
+  LINE_HEAD,
+  QtyStepper,
+  deliveryBody,
+  deliveryOf,
+  deliveryProblem,
+  type Delivery,
+} from "./RequestFields";
+import { ErrorState, Loading, day, money } from "./shared";
 
 const LABEL = "mb-1.5 block";
-/** For a heading over a control that is not an input (the card styles only <label>). */
-const SPAN_LABEL = "mb-1.5 block text-[12px] text-[#777777] dark:text-slate-400";
 const FIELD = "w-full rounded-lg border bg-white px-3 outline-none focus:border-[#233353] dark:bg-[#071929]";
 const AREA = "w-full rounded-lg border px-3 py-2 outline-none focus:border-[#233353]";
-const LINE_LABEL = "mb-1 block text-[11px] text-[#777777] dark:text-slate-400";
-const CELL =
-  "field-compact w-full rounded-md border border-[#d1d1d1] bg-white px-2 py-1.5 text-[12px] outline-none focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
-/** Product, qty, unit, rate, disc %, GST %, total, remove - one row from tablet width up. */
-const LINE_GRID = "md:grid-cols-[minmax(0,1fr)_72px_64px_104px_64px_72px_104px_32px]";
-const LINK = "text-[11px] font-medium text-[#233353] hover:underline dark:text-sky-300";
-/** The searchable pickers, drawn as the 39px fields around them. */
+const BIG =
+  "h-11 w-full rounded-lg border border-[#d1d1d1] bg-white px-4 text-[13px] text-[#141414] outline-none focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+const BIG_LABEL = "mb-1.5 block text-[12px] text-[#777777] dark:text-slate-400";
+/** A choice shown in a "label: value" row. */
+const ROW_CONTROL = `${CELL} h-9 !w-[240px] max-w-full font-normal`;
+/** S.No, product, specification, category, quantity, tax, price, remove. */
+const LINE_GRID = "xl:grid-cols-[52px_minmax(0,1.2fr)_minmax(0,1.3fr)_minmax(0,1.1fr)_116px_92px_112px_44px]";
+/** The searchable pickers, drawn as the fields around them. */
 const PICKER =
-  "h-[39px] rounded-lg border border-[#d1d1d1] bg-white px-3 text-[13px] text-[#141414] focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+  "h-11 rounded-lg border border-[#d1d1d1] bg-white px-4 text-[13px] text-[#141414] focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+const NO_CONTACT = { name: "", designation: "", dial: "+91", mobile: "", email: "" };
 
+/** A line of the chosen purchase requisition, as it goes on the order. */
 type Line = {
-  key: number;
-  custom: boolean;
-  /** Set when the line comes from the chosen requisition. */
-  requisition_item_id: number | null;
-  /** What the requisition asks for: the most this line may order. */
-  max_quantity: number | null;
-  sku: string;
+  requisition_item_id: number;
+  /** What the requisition still has to order: the most this line may take. */
+  max_quantity: number;
   product_name: string;
   hsn: string;
   uom: string;
+  specification: string;
+  category: string;
   quantity: string;
   unit_rate: string;
-  discount_percent: string;
   gst_rate: string;
 };
 
-let nextKey = 1;
-const blankLine = (custom = false): Line => ({
-  key: nextKey++,
-  custom,
-  requisition_item_id: null,
-  max_quantity: null,
-  sku: "",
-  product_name: "",
-  hsn: "",
-  uom: "Nos",
-  quantity: "",
-  unit_rate: "",
-  discount_percent: "",
-  gst_rate: "18",
+const lineFrom = (item: RequisitionPrefill["items"][number]): Line => ({
+  requisition_item_id: item.id,
+  max_quantity: item.quantity,
+  product_name: item.product_name,
+  hsn: item.hsn || "",
+  uom: item.uom || "Nos",
+  specification: item.specification || "",
+  category: item.category || "",
+  quantity: String(item.quantity),
+  unit_rate: item.est_unit_price != null ? String(item.est_unit_price) : "",
+  gst_rate: item.tax_percent != null && [0, 5, 12, 18, 28].includes(item.tax_percent) ? String(item.tax_percent) : "18",
 });
 
-/** As the server works it out: qty x rate less the discount, then GST.
- *  A line held to a vendor's quotation shows the quotation's own figures. */
+/** As the server works it out: qty x rate, then GST. A line held to a
+ *  vendor's quotation shows the quotation's own figures. */
 const figures = (line: Line, quoted?: QuotedLine | null) => {
   if (quoted) {
     const taxable = quoted.quantity * quoted.unit_rate - quoted.discount_amount;
     const gst = (taxable * quoted.gst_rate) / 100;
     return { taxable, gst, total: quoted.total };
   }
-  const taxable = (Number(line.quantity) || 0) * (Number(line.unit_rate) || 0) * (1 - (Number(line.discount_percent) || 0) / 100);
+  const taxable = (Number(line.quantity) || 0) * (Number(line.unit_rate) || 0);
   const gst = (taxable * (Number(line.gst_rate) || 0)) / 100;
   return { taxable, gst, total: taxable + gst };
 };
 
-const hasProduct = (line: Line) =>
-  line.requisition_item_id !== null || (line.custom ? line.product_name.trim() !== "" : line.sku !== "");
 const num = (value: string) => (value === "" ? null : Number(value));
 
 export default function PurchaseOrderForm() {
@@ -116,8 +122,6 @@ export default function PurchaseOrderForm() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [vendors, setVendors] = useState<{ id: number; name: string; vendor_code: string }[]>([]);
   const [vendor, setVendor] = useState<Vendor | null>(null);
-  const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
-  const [catalogueError, setCatalogueError] = useState<string | null>(null);
   const [requisitions, setRequisitions] = useState<RequisitionOption[]>([]);
   const [prefill, setPrefill] = useState<RequisitionPrefill | null>(null);
   const [prefilling, setPrefilling] = useState(false);
@@ -125,16 +129,22 @@ export default function PurchaseOrderForm() {
   const [header, setHeader] = useState({
     company_id: "",
     vendor_id: "",
-    purchase_type: "STOCK",
+    purchase_type: "",
     purchase_type_other: "",
     department_id: "",
     expected_delivery: "",
     vendor_reference: "",
     purpose: "",
   });
-  const [lines, setLines] = useState<Line[]>([blankLine()]);
+  const [lines, setLines] = useState<Line[]>([]);
+  const [adding, setAdding] = useState(false);
   const [terms, setTerms] = useState<TermsValue>(EMPTY_TERMS);
-  const [address, setAddress] = useState({ bill_to: "", ship_to: "", warehouse_id: "" });
+  const [billTo, setBillTo] = useState("");
+  const [delivery, setDelivery] = useState<Delivery>(() => deliveryOf(null));
+  const [contact, setContact] = useState(NO_CONTACT);
+  const [files, setFiles] = useState<StoredAttachment[]>([]);
+  const [uploading, setUploading] = useState(0);
+  const fileBox = useRef<HTMLInputElement>(null);
   const [conditions, setConditions] = useState({ delivery_terms: "", freight_terms: "", warranty_terms: "", terms: "", remarks: "" });
   const [saving, setSaving] = useState(false);
 
@@ -154,11 +164,6 @@ export default function PurchaseOrderForm() {
         setProcMeta(proc);
         setVendors(vendorList);
         setConditions((c) => ({ ...c, terms: c.terms || form.terms.join("\n") }));
-        setHeader((h) => ({
-          ...h,
-          department_id: h.department_id || (pr.me.department_id ? String(pr.me.department_id) : ""),
-          company_id: h.company_id || (form.companies.length === 1 ? form.companies[0].id : ""),
-        }));
       })
       .catch(() => setLoadError("Could not load the form. Check your connection and try again."));
   }, []);
@@ -169,34 +174,14 @@ export default function PurchaseOrderForm() {
 
   const company = meta?.companies.find((c) => c.id === header.company_id) ?? null;
 
-  /* The company decides the catalogue, the Bill To and the warehouses. */
+  /* The company decides the Bill To and, for a requisition without one
+     address of its own, the warehouse offered first. */
   useEffect(() => {
-    if (!company) {
-      setCatalogue([]);
-      return;
-    }
-    setAddress((a) => ({
-      bill_to: company.bill_to,
-      warehouse_id: company.warehouses[0]?.id ?? "",
-      ship_to: company.warehouses[0]?.address ?? a.ship_to,
-    }));
-    setCatalogueError(null);
-    getPurchaseOrderCatalogueApi(company.id)
-      .then(setCatalogue)
-      .catch(() => {
-        setCatalogue([]);
-        setCatalogueError("Could not load this company's products. Add items not in the catalogue, or try again.");
-      });
-  }, [company]);
-
-  /* A requisition says where its goods are to go: that is the Ship To,
-     over the company's own warehouse (this runs after the effect above). */
-  const requested = prefill?.delivery_address
-    ? [prefill.delivery_location, prefill.delivery_address].filter(Boolean).join("\n")
-    : "";
-  useEffect(() => {
-    if (requested) setAddress((a) => ({ ...a, warehouse_id: "", ship_to: requested }));
-  }, [requested, company]);
+    if (!company) return;
+    setBillTo(company.bill_to);
+    const first = prMeta?.warehouses.find((w) => w.company_id === company.id);
+    setDelivery(first ? { ...deliveryOf(null), choice: first.id, address: first.address } : deliveryOf(null));
+  }, [company, prMeta]);
 
   /* The vendor brings their address, GSTIN and usual terms. */
   useEffect(() => {
@@ -209,6 +194,8 @@ export default function PurchaseOrderForm() {
       .then((v) => {
         if (!live) return;
         setVendor(v);
+        /* The contact is the vendor's: a new vendor brings theirs. */
+        setContact({ name: v.contact_person || "", designation: v.designation || "", dial: "+91", mobile: v.mobile || "", email: v.email || "" });
         // The vendor's usual payment terms, when none are chosen yet.
         if (v.payment_term_type) {
           setTerms((t) =>
@@ -240,44 +227,27 @@ export default function PurchaseOrderForm() {
      prices, as on the desk's comparison; an expired one is only a start. */
   const quote = prefill?.quotations.find((q) => String(q.vendor_id) === header.vendor_id) ?? null;
   const heldTo = quote && !quote.expired ? quote : null;
-  const quotedLine = (line: Line) =>
-    heldTo && line.requisition_item_id !== null ? heldTo.lines[String(line.requisition_item_id)] ?? null : null;
+  const quotedLine = (line: Line) => (heldTo ? heldTo.lines[String(line.requisition_item_id)] ?? null : null);
 
-  /* Choosing a requisition fills the form from it; choosing none clears it. */
+  /* The PR ID fills the form. */
   const chooseRequisition = (id: string) => {
-    if (!id) {
-      setPrefill(null);
-      setLines([blankLine()]);
-      return;
-    }
+    if (!id) return;
     setPrefilling(true);
     getPurchaseOrderRequisitionPrefillApi(id)
       .then((pr) => {
         setPrefill(pr);
+        setAdding(false);
         setHeader((h) => ({
           ...h,
-          company_id: pr.company_id || h.company_id,
-          department_id: pr.department_id ? String(pr.department_id) : h.department_id,
-          purchase_type: pr.purchase_type && pr.purchase_type !== "SALES_ORDER" ? pr.purchase_type : h.purchase_type,
+          company_id: pr.company_id || "",
+          department_id: pr.department_id ? String(pr.department_id) : "",
+          purchase_type: pr.purchase_type || "",
           purchase_type_other: pr.purchase_type_other || "",
-          expected_delivery: pr.required_by && pr.required_by >= toDateInput(new Date()) ? pr.required_by : h.expected_delivery,
-          purpose: pr.purpose || h.purpose,
+          expected_delivery: pr.required_by && pr.required_by >= toDateInput(new Date()) ? pr.required_by : "",
+          purpose: pr.purpose || "",
           vendor_id: h.vendor_id || (pr.preferred_vendor_id ? String(pr.preferred_vendor_id) : ""),
         }));
-        setLines(
-          pr.items.map((item) => ({
-            ...blankLine(),
-            requisition_item_id: item.id,
-            max_quantity: item.quantity,
-            sku: item.sku || "",
-            product_name: item.product_name,
-            hsn: item.hsn || "",
-            uom: item.uom || "Nos",
-            quantity: String(item.quantity),
-            unit_rate: item.est_unit_price != null ? String(item.est_unit_price) : "",
-            gst_rate: item.tax_percent != null && [0, 5, 12, 18, 28].includes(item.tax_percent) ? String(item.tax_percent) : "18",
-          })),
-        );
+        setLines(pr.items.map(lineFrom));
       })
       .catch(() => addToast("Could not load that requisition. Try again.", "error"))
       .finally(() => setPrefilling(false));
@@ -300,29 +270,29 @@ export default function PurchaseOrderForm() {
     if (!old) return;
     setLines((current) =>
       current.map((line) => {
-        const was = line.requisition_item_id !== null ? old.lines[String(line.requisition_item_id)] : undefined;
+        const was = old.lines[String(line.requisition_item_id)];
         return was ? { ...line, unit_rate: String(was.unit_rate), gst_rate: String(was.gst_rate) } : line;
       }),
     );
   };
-  const setLine = (key: number, patch: Partial<Line>) =>
-    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  const setLine = (id: number, patch: Partial<Line>) =>
+    setLines((current) => current.map((line) => (line.requisition_item_id === id ? { ...line, ...patch } : line)));
 
-  const chooseProduct = (key: number, sku: string) => {
-    const product = catalogue.find((p) => p.sku === sku);
-    setLine(key, { sku, product_name: product?.name || sku, hsn: product?.hsn || "", uom: product?.unit || "Nos" });
+  const attach = async (chosen: FileList | null) => {
+    const list = Array.from(chosen || []);
+    if (!list.length) return;
+    setUploading(list.length);
+    try {
+      const stored = await uploadAttachments(list, (file, why) => addToast(`${file.name}: ${why}`, "error"));
+      setFiles((current) => [...current, ...stored]);
+    } finally {
+      setUploading(0);
+      if (fileBox.current) fileBox.current.value = "";
+    }
   };
-
-  const chooseCompany = (id: string) => {
-    if (id === header.company_id) return;
-    set("company_id", id);
-    // Catalogue lines belong to the old company's catalogue.
-    setLines((current) => current.map((l) => (l.custom ? l : { ...l, sku: "", product_name: "", hsn: "" })));
-  };
-
-  const chooseWarehouse = (id: string) => {
-    const store = company?.warehouses.find((w) => w.id === id);
-    setAddress((a) => ({ ...a, warehouse_id: id, ship_to: store ? store.address : a.ship_to }));
+  const drop = (event: DragEvent) => {
+    event.preventDefault();
+    attach(event.dataTransfer.files);
   };
 
   // A handful of lines: worked out on each render, nothing to cache.
@@ -333,27 +303,46 @@ export default function PurchaseOrderForm() {
     },
     { taxable: 0, gst: 0, total: 0 },
   );
+  const stores = prMeta?.warehouses.filter((w) => w.company_id === header.company_id) ?? [];
+  const store = stores.find((w) => w.id === delivery.choice);
+  const fromRequisition = prefill?.delivery_address
+    ? [prefill.delivery_location, prefill.delivery_address].filter(Boolean).join("\n")
+    : "";
+  const shipParts = fromRequisition ? null : deliveryBody(delivery).delivery_parts;
+  const shipTo = fromRequisition || (store ? [store.name, store.address].join("\n") : "");
   const today = toDateInput(new Date());
   const gstRates = meta?.gst_rates.length ? meta.gst_rates : [0, 5, 12, 18, 28];
 
   const problem = (): string | null => {
-    if (!header.company_id) return "Choose the company this PO is for.";
-    if (!prefill && header.purchase_type === "OTHER" && !header.purchase_type_other.trim()) return "Specify the purchase type.";
+    if (!prefill) return "Choose the PR ID: the order is filled from it.";
     if (!header.vendor_id) return "Choose the vendor.";
-    if (!header.expected_delivery) return "Enter the expected delivery date.";
-    if (header.expected_delivery < today) return "The expected delivery date cannot be in the past.";
-    const used = lines.filter(hasProduct);
-    if (!used.length) return "Add at least one product.";
-    if (used.some((l) => !(Number(l.quantity) > 0))) return "Every product needs a quantity.";
-    const over = used.find((l) => l.max_quantity !== null && Number(l.quantity) > l.max_quantity);
+    if (!header.expected_delivery) return "Enter the required by date.";
+    if (header.expected_delivery < today) return "The required by date cannot be in the past.";
+    if (!contact.name.trim()) return "Enter the contact's full name.";
+    if (!contact.designation.trim()) return "Enter the contact's designation.";
+    if (contact.dial === "+91") {
+      const wrong = mobileError(contact.mobile, { required: true });
+      if (wrong) return wrong;
+    } else if (digits(contact.mobile).length < 6 || digits(contact.mobile).length > 15) {
+      return "Enter the contact's mobile number.";
+    }
+    const badEmail = emailError(contact.email, { required: true });
+    if (badEmail) return badEmail;
+    if (!lines.length) return "Add at least one product.";
+    const empty = lines.find((l) => !(Number(l.quantity) > 0));
+    if (empty) return `${empty.product_name}: enter the quantity.`;
+    const over = lines.find((l) => Number(l.quantity) > l.max_quantity);
     if (over) return `${over.product_name}: the requisition asks for ${over.max_quantity} ${over.uom}.`;
-    const unquoted = heldTo ? used.find((l) => !quotedLine(l)) : undefined;
+    const unquoted = heldTo ? lines.find((l) => !quotedLine(l)) : undefined;
     if (unquoted) return `${heldTo?.vendor_name} did not quote for ${unquoted.product_name}. Remove it, or choose another vendor.`;
-    if (used.some((l) => l.unit_rate === "" || Number(l.unit_rate) < 0)) return "Every product needs a rate.";
-    if (used.some((l) => Number(l.discount_percent) > 100)) return "A discount cannot be over 100%.";
+    const unpriced = lines.find((l) => l.unit_rate === "" || Number(l.unit_rate) < 0);
+    if (unpriced) return `${unpriced.product_name}: enter the price.`;
     const termsIssue = termsProblem(terms);
     if (termsIssue) return termsIssue;
-    if (!address.ship_to.trim()) return "Enter where the goods are to be delivered (Ship To).";
+    if (!fromRequisition) {
+      const missing = deliveryProblem(delivery);
+      if (missing) return `Delivery address: ${missing.replace(/\.$/, "")}.`;
+    }
     return null;
   };
 
@@ -364,26 +353,31 @@ export default function PurchaseOrderForm() {
     try {
       const answer = await createDirectPurchaseOrderApi({
         ...header,
-        requisition_id: prefill?.id ?? null,
+        requisition_id: prefill?.id,
         vendor_id: Number(header.vendor_id),
         department_id: num(header.department_id),
         ...termsPayload(terms),
-        bill_to: address.bill_to,
-        ship_to: address.ship_to,
+        bill_to: billTo,
+        ship_to: shipParts ? "" : shipTo,
+        ship_parts: shipParts,
+        contact_name: contact.name,
+        contact_designation: contact.designation,
+        contact_dial_code: contact.dial,
+        contact_mobile: contact.mobile,
+        contact_email: contact.email,
+        attachments: files,
         delivery_terms: conditions.delivery_terms,
         freight_terms: conditions.freight_terms,
         warranty_terms: conditions.warranty_terms,
         terms: conditions.terms.split("\n").map((t) => t.trim()).filter(Boolean),
         remarks: conditions.remarks,
-        items: lines.filter(hasProduct).map((l) => ({
+        items: lines.map((l) => ({
           requisition_item_id: l.requisition_item_id,
-          sku: l.custom || l.requisition_item_id !== null ? null : l.sku,
           product_name: l.product_name,
           hsn: l.hsn || null,
           uom: l.uom,
           quantity: num(l.quantity),
           unit_rate: num(l.unit_rate),
-          discount_percent: num(l.discount_percent),
           gst_rate: num(l.gst_rate),
         })),
       });
@@ -409,22 +403,30 @@ export default function PurchaseOrderForm() {
   if (loadError) return <ErrorState text={loadError} onRetry={load} />;
   if (!meta || !prMeta) return <Loading text="Loading the form..." />;
 
-  const vendorAddress = vendor
-    ? [vendor.address, [vendor.city, vendor.state, vendor.pin_code].filter(Boolean).join(", ")].filter(Boolean).join("\n")
-    : "";
-  const purchaseTypes = prMeta.purchase_types.filter((t) => t.value !== "SALES_ORDER");
+  const request = prefill?.request;
+  const vendorAddress = vendor?.address || "";
+  const fields = prefill?.delivery_fields;
+  const rates = [...new Set(lines.map((l) => String(quotedLine(l)?.gst_rate ?? l.gst_rate)))];
+  const shown = (value: number) => (lines.length ? money(value) : "-");
+  const setContactField = (key: keyof typeof contact, value: string) => setContact((c) => ({ ...c, [key]: value }));
+  /* "Add Product" brings back a line of the PR that was taken off. */
+  const removed = prefill?.items.filter((item) => !lines.some((l) => l.requisition_item_id === item.id)) ?? [];
+  const requiredFromPr = Boolean(prefill?.required_by && prefill.required_by >= today);
+  /* A purchase order is raised on a purchase requisition. */
+  const offered = requisitions.filter((r) => r.purchase_number || r.id === prefill?.id);
 
   return (
     <div className="space-y-5 pb-8">
       <FormPageHeader
-        title="Purchase Order"
-        parentLabel="Purchase Order"
+        title="Create Purchase Order"
+        parentLabel="Creating PO"
         currentLabel="New"
+        badge="Draft"
         actions={
           <>
             <CancelButton onClick={() => router.push("/procurement/purchase-orders")} />
-            <DraftButton onClick={() => save(false)} disabled={saving} />
-            <SubmitButton withIcon onClick={() => save(true)} disabled={saving}>
+            <DraftButton onClick={() => save(false)} disabled={saving || uploading > 0} />
+            <SubmitButton withIcon onClick={() => save(true)} disabled={saving || uploading > 0}>
               {saving ? "Saving..." : "Send For Approval"}
             </SubmitButton>
           </>
@@ -432,457 +434,379 @@ export default function PurchaseOrderForm() {
       />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
-        <div className="min-w-0 space-y-5">
-          <FormCard>
-            {prefill?.request && (
-              <FormSectionBlock first icon={<FiUser />} title="Requester Info">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="PR ID">{prefill.request.pr_number}</Field>
-                  <Field label="Employee ID">{prefill.request.employee_id}</Field>
-                  <Field label="Requester Name">{prefill.request.requester_name}</Field>
-                  <Field label="Location">{prefill.request.requester_location}</Field>
-                  <Field label="Department">{prefill.request.department_name}</Field>
-                  <Field label="Required by">{day(prefill.request.required_by)}</Field>
-                  <Field label="Cost Company">{prefill.request.company_name}</Field>
-                  <Field label="Requisition Type">{prefill.request.purchase_type_label}</Field>
-                </div>
-              </FormSectionBlock>
-            )}
-
-            <FormSectionBlock first={!prefill?.request} icon={<FiFileText />} title="Order Details">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                <div className="sm:col-span-2 lg:col-span-3">
-                  <span className={SPAN_LABEL}>Against Requisition</span>
+        <FormCard className="min-w-0">
+          <FormSectionBlock first icon={<FiInfo />} title="Requester Info">
+            <dl className="mt-4 grid grid-cols-1 items-center gap-x-8 gap-y-3 md:grid-cols-2">
+              <InfoRow label="PO ID" value={meta.next_number ? `#${meta.next_number}` : ""} />
+              <InfoRow
+                className="!items-center"
+                label="PR ID"
+                value={
                   <SearchableSelect
                     value={prefill ? String(prefill.id) : ""}
                     onChange={chooseRequisition}
                     disabled={prefilling}
-                    placeholder="None: a new purchase"
-                    emptyLabel="No approved requisition by that number or purpose."
-                    buttonClassName={PICKER}
-                    options={[
-                      { id: "", name: "None: a new purchase" },
-                      ...requisitions.map((r) => ({
-                        id: String(r.id),
-                        name: `${r.pr_number}${r.purpose ? `: ${r.purpose}` : ""}`,
-                        hint: [r.company_name, r.requester_name, `${r.open_lines} line${r.open_lines === 1 ? "" : "s"} to order`]
-                          .filter(Boolean)
-                          .join(", "),
-                        keywords: `${r.pr_number} ${r.purpose || ""} ${r.requester_name || ""}`,
-                      })),
-                    ]}
+                    placeholder={offered.length ? "Select PR ID" : "No approved PR to order"}
+                    emptyLabel="No approved purchase requisition by that number."
+                    buttonClassName={`${ROW_CONTROL} !h-9`}
+                    className="w-[240px] max-w-full"
+                    options={offered.map((r) => ({
+                      id: String(r.id),
+                      name: `#${r.purchase_number || r.pr_number}`,
+                      hint: [r.requester_name, r.purpose, `${r.open_lines} line${r.open_lines === 1 ? "" : "s"}`].filter(Boolean).join(", "),
+                      keywords: `${r.purchase_number || ""} ${r.pr_number} ${r.purpose || ""} ${r.requester_name || ""}`,
+                    }))}
                   />
-                  <p className="mt-1 text-[11px] text-[#777777] dark:text-slate-400">
-                    {prefill
-                      ? `Filled from ${prefill.pr_number}: its company, department, delivery date and the lines still to order.`
-                      : requisitions.length
-                        ? "Choose an approved Procurement Desk requisition to fill the form from it, or leave it for a new purchase."
-                        : "No approved requisitions are waiting for a PO."}
-                  </p>
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-company">Company *</label>
-                  <select
-                    id="po-company"
-                    className={FIELD}
-                    value={header.company_id}
-                    disabled={Boolean(prefill)}
-                    onChange={(e) => chooseCompany(e.target.value)}
-                  >
-                    <option value="">Select company</option>
-                    {meta.companies.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="sm:col-span-1 lg:col-span-2">
-                  <span className={SPAN_LABEL}>Vendor *</span>
-                  <SearchableSelect
-                    value={header.vendor_id}
-                    onChange={chooseVendor}
-                    placeholder={vendors.length ? "Select vendor" : "No approved vendors yet"}
-                    emptyLabel="No approved vendor by that name."
-                    buttonClassName={PICKER}
-                    options={vendors.map((v) => ({ id: String(v.id), name: v.name, hint: v.vendor_code, keywords: v.vendor_code }))}
-                  />
-                </div>
-                <PurchaseTypeFields
-                  idPrefix="po"
-                  types={purchaseTypes}
-                  value={header.purchase_type}
-                  other={header.purchase_type_other}
-                  disabled={Boolean(prefill)}
-                  onChange={(type) => set("purchase_type", type)}
-                  onOtherChange={(text) => set("purchase_type_other", text)}
-                  fieldClass={FIELD}
-                  labelClass={LABEL}
-                />
-                <div>
-                  <label className={LABEL} htmlFor="po-dept">Department{prMeta.departments.length ? " *" : ""}</label>
-                  <select
-                    id="po-dept"
-                    className={FIELD}
-                    value={header.department_id}
-                    disabled={Boolean(prefill)}
-                    onChange={(e) => set("department_id", e.target.value)}
-                  >
-                    <option value="">{prMeta.departments.length ? "Select department" : "No departments set up"}</option>
-                    {prMeta.departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-expected">Expected Delivery *</label>
-                  <input
-                    id="po-expected"
-                    type="date"
-                    min={today}
-                    className={FIELD}
-                    value={header.expected_delivery}
-                    onChange={(e) => set("expected_delivery", e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-ref">Vendor Quotation Ref.</label>
-                  <input id="po-ref" className={FIELD} placeholder="Optional" value={header.vendor_reference} onChange={(e) => set("vendor_reference", e.target.value)} />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className={LABEL} htmlFor="po-purpose">Purpose</label>
-                  <input
-                    id="po-purpose"
-                    className={FIELD}
-                    placeholder="Optional, e.g. stock for the Noida store"
-                    value={header.purpose}
-                    onChange={(e) => set("purpose", e.target.value)}
-                  />
-                </div>
-              </div>
-            </FormSectionBlock>
+                }
+              />
+              <InfoRow label="Employee ID" value={request?.employee_id} />
+              <InfoRow label="Location" value={request?.requester_location} />
+              <InfoRow
+                className="!items-center"
+                label="Required by"
+                value={
+                  !prefill ? "" : requiredFromPr ? day(header.expected_delivery) : (
+                    /* The PR's date has passed: agree a new one with the vendor. */
+                    <input type="date" aria-label="Required by" min={today} className={ROW_CONTROL} value={header.expected_delivery} onChange={(e) => set("expected_delivery", e.target.value)} />
+                  )
+                }
+              />
+              <InfoRow label="Created by" value={request?.requester_name} />
+              <InfoRow label="Department" value={request?.department_name} />
+              <InfoRow label="Cost Company" value={request?.company_name} />
+              <InfoRow label="Requisition Type" value={request?.purchase_type_label} />
+            </dl>
+          </FormSectionBlock>
 
-            <FormSectionBlock icon={<FiTruck />} title="Vendor Details">
-              {vendor ? (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Vendor Name">{vendor.name}</Field>
-                  <Field label="GST">{vendor.gstin}</Field>
-                  <Field label="PAN">{vendor.pan}</Field>
-                  <Field label="Contact Person">{vendor.contact_person}</Field>
-                  <Field label="Designation">{vendor.designation}</Field>
-                  <Field label="Phone">{vendor.mobile}</Field>
-                  <Field label="Email"><span className="[overflow-wrap:anywhere]">{vendor.email}</span></Field>
-                  <Field label="State">{vendor.state}</Field>
-                  <div className="sm:col-span-2 lg:col-span-4"><Field label="Address"><span className="whitespace-pre-line">{vendorAddress}</span></Field></div>
-                </div>
+          <FormSectionBlock icon={<FiMapPin />} title="Delivery Address">
+            <div className="mt-4">
+              {prefill && !fromRequisition ? (
+                /* The PR's lines go to different places: the order takes one. */
+                <DeliveryAddressFields lines={[delivery]} stores={stores} onChange={setDelivery} />
               ) : (
-                <p className="text-[13px] text-[#777777] dark:text-slate-400">Choose the vendor above to see their details.</p>
+                <dl className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+                  {fromRequisition && !fields ? (
+                    <InfoRow className="md:col-span-2" label="Address" value={<span className="whitespace-pre-line">{fromRequisition}</span>} />
+                  ) : (
+                    <>
+                      <InfoRow label="Country" value={fields?.country} />
+                      <InfoRow label="Street Address" value={fields ? [fields.line1, fields.line2].filter(Boolean).join(", ") : ""} />
+                      <InfoRow label="Pincode" value={fields?.pincode} />
+                      <InfoRow label="City" value={fields?.city} />
+                      <InfoRow label="State" value={fields?.state} />
+                    </>
+                  )}
+                </dl>
               )}
-            </FormSectionBlock>
+            </div>
+          </FormSectionBlock>
 
-            <FormSectionBlock
-              icon={<FiBox />}
-              title="Products"
-              action={
-                prefill ? undefined : (
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLines((c) => [...c, blankLine()])}
-                    className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[12px] font-medium text-slate-700 hover:bg-slate-50 dark:border-[#17304a] dark:text-slate-200"
-                  >
-                    <FiPlus size={12} /> Add Product
-                  </button>
-                </div>
-                )
-              }
-            >
-              {!company && !prefill && (
-                <p className="mb-2 text-[12px] text-[#777777] dark:text-slate-400">Choose the company first: its catalogue lists the products.</p>
-              )}
-              {quote && (
-                <p className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-[#555555] dark:bg-[#0b2034] dark:text-slate-300">
-                  {heldTo
-                    ? `Prices are from ${quote.vendor_name}'s quotation ${quote.quotation_number} (${quote.version_label || "Original"}). To change them, record a revision on the Procurement Desk.`
-                    : `${quote.vendor_name}'s quotation ${quote.quotation_number} has expired. Its prices are filled in to start from; what you save is recorded as its revision.`}
-                </p>
-              )}
-              {catalogueError && <p role="alert" className="mb-2 text-[12px] text-rose-600">{catalogueError}</p>}
-              <div className={`hidden gap-2 px-[9px] pb-1.5 text-[11px] text-[#777777] md:grid dark:text-slate-400 ${LINE_GRID}`}>
-                <span>Product *</span>
-                <span>Qty *</span>
-                <span>Unit</span>
-                <span>Rate (₹) *</span>
-                <span>Disc %</span>
-                <span>GST %</span>
-                <span className="text-right">Total</span>
-                <span className="sr-only">Remove</span>
+          <FormSectionBlock icon={<FiUser />} title="Vendor Details">
+            <div className="mt-4">
+              <span className={BIG_LABEL}>Vendor ID *</span>
+              <SearchableSelect
+                value={header.vendor_id}
+                onChange={chooseVendor}
+                placeholder={vendors.length ? "Select here" : "No approved vendors yet"}
+                emptyLabel="No approved vendor by that name or ID."
+                buttonClassName={PICKER}
+                options={vendors.map((v) => ({ id: String(v.id), name: `${v.vendor_code}, ${v.name}`, keywords: `${v.vendor_code} ${v.name}` }))}
+              />
+            </div>
+            <dl className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+              <InfoRow label="Vendor Name" value={vendor?.name} />
+              <InfoRow label="Vendor website" value={vendor?.website} />
+              <InfoRow label="GST" value={vendor?.gstin} />
+              <InfoRow label="PAN" value={vendor?.pan} />
+              <InfoRow label="COI Number" value={vendor?.coi_number} />
+              <InfoRow label="Registration" value={vendor?.registration_no} />
+              <InfoRow label="Contact Person" value={vendor?.contact_person} />
+              <InfoRow label="Designation" value={vendor?.designation} />
+              <InfoRow label="Phone" value={vendor?.mobile} />
+              <InfoRow label="Email" value={vendor?.email} />
+              <InfoRow label="Address" value={vendorAddress} />
+              <InfoRow label="State" value={vendor?.state} />
+              <InfoRow label="City" value={vendor?.city} />
+              <InfoRow label="Pincode" value={vendor?.pin_code} />
+            </dl>
+          </FormSectionBlock>
+
+          <VendorBankDetails vendor={vendor} mayEdit={Boolean(procMeta?.permissions["vendor.manage"])} onSaved={setVendor} />
+
+          <FormSectionBlock icon={<FiUserCheck />} title="Primary Contact">
+            <div className="mt-4 grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+              <div>
+                <label className={BIG_LABEL} htmlFor="po-contact-name">Full Name *</label>
+                <input id="po-contact-name" className={BIG} maxLength={150} required value={contact.name} onChange={(e) => setContactField("name", e.target.value)} />
               </div>
-              <ol className="space-y-2">
-                {lines.map((line, index) => {
-                  const n = index + 1;
-                  const fromPr = line.requisition_item_id !== null;
-                  const quoted = quotedLine(line);
-                  const fixed = Boolean(heldTo);
-                  return (
-                    <li key={line.key} className="rounded-lg border border-[#ececec] p-2 dark:border-[#17304a]">
-                      <div className={`grid grid-cols-2 items-end gap-2 ${LINE_GRID}`}>
-                        <div className="col-span-2 md:col-span-1">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Product {n} *</span>
-                          {fromPr ? (
-                            <p className="truncate py-1.5 text-[12px] font-medium text-[#141414] dark:text-white">{line.product_name}</p>
-                          ) : line.custom ? (
-                            <input
-                              aria-label={`Product ${n}`}
-                              className={CELL}
-                              placeholder="Item not in the catalogue"
-                              value={line.product_name}
-                              onChange={(e) => setLine(line.key, { product_name: e.target.value })}
-                            />
-                          ) : (
-                            <SearchableSelect
-                              value={line.sku}
-                              onChange={(sku) => chooseProduct(line.key, sku)}
-                              disabled={!company}
-                              placeholder={company ? "Select product" : "Choose the company first"}
-                              emptyLabel="No product by that name or SKU."
-                              buttonClassName={CELL}
-                              options={catalogue.map((p) => ({ id: p.sku, name: p.name || p.sku, hint: p.sku, keywords: p.sku }))}
-                            />
-                          )}
-                        </div>
-                        <label className="block">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Qty *</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max={line.max_quantity ?? undefined}
-                            step="any"
-                            inputMode="decimal"
-                            readOnly={fixed}
-                            className={CELL}
-                            value={quoted ? String(quoted.quantity) : line.quantity}
-                            onChange={(e) => setLine(line.key, { quantity: e.target.value })}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Unit</span>
-                          <input className={CELL} value={line.uom} readOnly={fromPr} onChange={(e) => setLine(line.key, { uom: e.target.value })} />
-                        </label>
-                        <label className="block">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Rate (₹) *</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="any"
-                            inputMode="decimal"
-                            placeholder={fixed && !quoted ? "Not quoted" : "Per unit"}
-                            readOnly={fixed}
-                            className={CELL}
-                            value={quoted ? String(quoted.unit_rate) : fixed ? "" : line.unit_rate}
-                            onChange={(e) => setLine(line.key, { unit_rate: e.target.value })}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Disc %</span>
-                          <input
-                            type="number"
-                            min="0"
-                            max="100"
-                            step="any"
-                            inputMode="decimal"
-                            readOnly={fixed}
-                            className={CELL}
-                            value={fixed ? "" : line.discount_percent}
-                            placeholder={quoted && quoted.discount_amount ? money(quoted.discount_amount) : undefined}
-                            onChange={(e) => setLine(line.key, { discount_percent: e.target.value })}
-                          />
-                        </label>
-                        <label className="block">
-                          <span className={`${LINE_LABEL} md:sr-only`}>GST %</span>
-                          <select
-                            className={CELL}
-                            value={quoted ? String(quoted.gst_rate) : line.gst_rate}
-                            disabled={fixed}
-                            onChange={(e) => setLine(line.key, { gst_rate: e.target.value })}
-                          >
-                            {gstRates.map((g) => (
-                              <option key={g} value={String(g)}>{g}%</option>
-                            ))}
-                          </select>
-                        </label>
-                        <p className="self-center text-right text-[12px] font-medium tabular-nums text-[#141414] dark:text-white">
-                          <span className={`${LINE_LABEL} md:sr-only`}>Total</span>
-                          {money(figures(line, quoted).total)}
-                        </p>
+              <div>
+                <label className={BIG_LABEL} htmlFor="po-contact-designation">Designation *</label>
+                <input id="po-contact-designation" className={BIG} maxLength={100} required value={contact.designation} onChange={(e) => setContactField("designation", e.target.value)} />
+              </div>
+              <div>
+                <label className={BIG_LABEL} htmlFor="po-contact-mobile">Mobile Number *</label>
+                <div className="flex gap-2">
+                  <select aria-label="Country code" className={`${BIG} !w-[104px] !px-2`} value={contact.dial} onChange={(e) => setContactField("dial", e.target.value)}>
+                    {DIAL_CODES.map((dial) => (
+                      <option key={dial.code} value={dial.code}>{dial.flag} {dial.code}</option>
+                    ))}
+                  </select>
+                  <input id="po-contact-mobile" className={BIG} type="tel" inputMode="numeric" maxLength={15} required value={contact.mobile} onChange={(e) => setContactField("mobile", e.target.value.replace(/[^\d ]/g, ""))} />
+                </div>
+              </div>
+              <div>
+                <label className={BIG_LABEL} htmlFor="po-contact-email">Email Address *</label>
+                <input id="po-contact-email" className={BIG} type="email" maxLength={200} required value={contact.email} onChange={(e) => setContactField("email", e.target.value)} />
+              </div>
+            </div>
+          </FormSectionBlock>
+
+          <FormSectionBlock
+            icon={<FiBox />}
+            title="Products & Order Items"
+            action={
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={adding}
+                  disabled={!removed.length}
+                  title={removed.length ? undefined : prefill ? "Every line of the PR is already here" : "Choose the PR ID first"}
+                  onClick={() => {
+                    if (removed.length === 1) return setLines((c) => [...c, lineFrom(removed[0])]);
+                    setAdding((open) => !open);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg bg-[#243454] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#18243a] disabled:opacity-50"
+                >
+                  <FiPlus size={12} /> Add Product
+                </button>
+                {adding && removed.length > 1 && (
+                  <ul className="absolute right-0 top-full z-20 mt-1 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-[#17304a] dark:bg-[#071929]">
+                    {removed.map((item) => (
+                      <li key={item.id}>
                         <button
                           type="button"
-                          aria-label={`Remove product ${n}`}
-                          disabled={lines.length === 1}
-                          onClick={() => setLines((c) => c.filter((l) => l.key !== line.key))}
-                          className="col-span-2 justify-self-end rounded-md p-1.5 text-rose-500 hover:bg-rose-50 disabled:opacity-30 md:col-span-1 dark:hover:bg-rose-950/20"
+                          className="block w-full truncate px-3 py-2 text-left text-[12px] hover:bg-slate-50 dark:hover:bg-[#0b2034]"
+                          onClick={() => {
+                            setLines((c) => [...c, lineFrom(item)]);
+                            setAdding(false);
+                          }}
                         >
-                          <FiTrash2 size={13} />
+                          {item.product_name}
                         </button>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
-                        {!line.custom && line.sku && (
-                          <span className="text-[11px] text-[#777777] dark:text-slate-400">
-                            {line.sku}
-                            {line.hsn ? `, HSN ${line.hsn}` : ""}
-                          </span>
-                        )}
-                        {fromPr && line.max_quantity !== null && (
-                          <span className="text-[11px] text-[#777777] dark:text-slate-400">
-                            {line.max_quantity} {line.uom} still to order
-                          </span>
-                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            }
+          >
+            {quote && (
+              <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[12px] text-[#555555] dark:bg-[#0b2034] dark:text-slate-300">
+                {heldTo
+                  ? `Prices are from ${quote.vendor_name}'s quotation ${quote.quotation_number} (${quote.version_label || "Original"}). To change them, record a revision of the quotation.`
+                  : `${quote.vendor_name}'s quotation ${quote.quotation_number} has expired. Its prices are filled in to start from; what you save is recorded as its revision.`}
+              </p>
+            )}
+            <div className="mt-4 rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
+              <div className={`hidden border-b border-[#e4e4e4] text-[12px] text-[#777777] xl:grid dark:border-[#17304a] dark:text-slate-400 ${LINE_GRID}`} aria-hidden>
+                {["S.No", "Product", "Specification", "Category", "Qty", "Tax", "EST. Price", ""].map((heading, i) => (
+                  <span key={heading || "remove"} className={`${LINE_HEAD} ${i === 0 ? "text-center" : ""}`}>{heading}</span>
+                ))}
+              </div>
+              {!lines.length && (
+                <p className="px-3 py-5 text-center text-[12px] text-slate-400">{prefill ? "Every line has been taken off. Add Product brings them back." : "Choose the PR ID to bring in its items."}</p>
+              )}
+              <ol className="max-xl:divide-y max-xl:divide-[#f3f3f3] xl:py-1.5 dark:max-xl:divide-[#17304a]">
+                {lines.map((line, index) => {
+                  const n = index + 1;
+                  const id = line.requisition_item_id;
+                  const name = line.product_name;
+                  const quoted = quotedLine(line);
+                  const fixed = Boolean(heldTo);
+                  const cell = "col-span-2 min-w-0 xl:col-span-1 xl:px-2.5";
+                  const label = "mb-1 block text-[11px] text-[#777777] xl:sr-only";
+                  const text = "block text-[12px] text-[#141414] [overflow-wrap:anywhere] dark:text-slate-200";
+                  return (
+                    <li key={id} className={`grid grid-cols-2 items-center gap-2 px-3 py-3 xl:gap-0 xl:px-0 xl:py-2 ${LINE_GRID}`}>
+                      <span className="col-span-2 text-[12px] text-[#141414] xl:col-span-1 xl:text-center dark:text-white">
+                        <span className="xl:hidden">Item </span>{n}
+                      </span>
+                      <div className={cell}>
+                        <span className={label}>Product</span>
+                        <span className={text}>{name}</span>
                         {fixed && !quoted && (
-                          <span role="alert" className="text-[11px] text-rose-600">
-                            {heldTo?.vendor_name} did not quote for this. Remove it, or choose another vendor.
-                          </span>
-                        )}
-                        {!fromPr && (
-                          <button
-                            type="button"
-                            className={LINK}
-                            onClick={() => setLine(line.key, { custom: !line.custom, sku: "", product_name: "", hsn: "" })}
-                          >
-                            {line.custom ? "Pick from the catalogue instead" : "Item not in the catalogue?"}
-                          </button>
+                          <span role="alert" className="mt-1 block text-[11px] text-rose-600">{heldTo?.vendor_name} did not quote for this. Remove it, or choose another vendor.</span>
                         )}
                       </div>
+                      <div className={cell}>
+                        <span className={label}>Specification</span>
+                        <span className={`${text} whitespace-pre-line`}>{line.specification || "—"}</span>
+                      </div>
+                      <div className={cell}>
+                        <span className={label}>Category</span>
+                        <span className={text}>{line.category || "—"}</span>
+                      </div>
+                      <div className="col-span-2 flex items-center gap-2 xl:col-span-1 xl:justify-center">
+                        <span className="text-[11px] text-[#777777] xl:hidden">Qty</span>
+                        {fixed ? (
+                          <span className="text-[12px]">{quoted ? quoted.quantity : line.quantity}</span>
+                        ) : (
+                          <QtyStepper
+                            bare
+                            name={name}
+                            value={line.quantity}
+                            /* Never more than the PR still has to order. */
+                            onChange={(quantity) => setLine(id, { quantity: Number(quantity) > line.max_quantity ? String(line.max_quantity) : quantity })}
+                          />
+                        )}
+                      </div>
+                      <label className="block min-w-0 xl:px-2.5">
+                        <span className={label}>Tax<span className="sr-only"> (GST %) of {name}</span></span>
+                        <select className={LINE_BOX} value={quoted ? String(quoted.gst_rate) : line.gst_rate} disabled={fixed} onChange={(e) => setLine(id, { gst_rate: e.target.value })}>
+                          {gstRates.map((g) => (
+                            <option key={g} value={String(g)}>{g}%</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block min-w-0 xl:px-2.5">
+                        <span className={label}>EST. Price<span className="sr-only"> per unit of {name}</span></span>
+                        <input className={LINE_BOX} type="number" min="0" step="any" inputMode="decimal" placeholder="-" readOnly={fixed} value={quoted ? String(quoted.unit_rate) : fixed ? "" : line.unit_rate} onChange={(e) => setLine(id, { unit_rate: e.target.value })} />
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${name}`}
+                        onClick={() => setLines((c) => c.filter((l) => l.requisition_item_id !== id))}
+                        className="col-span-2 justify-self-end rounded-md p-2 text-rose-500 hover:bg-rose-50 xl:col-span-1 xl:justify-self-center dark:hover:bg-rose-950/20"
+                      >
+                        <FiTrash2 size={14} />
+                      </button>
                     </li>
                   );
                 })}
               </ol>
-              <dl className="ml-auto mt-3 max-w-[280px] space-y-1 text-[13px]">
-                {[
-                  ["Taxable", totals.taxable],
-                  ["GST", totals.gst],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex justify-between gap-3">
-                    <dt className="text-[#777777] dark:text-slate-400">{label}</dt>
-                    <dd className="tabular-nums">{money(Number(value))}</dd>
-                  </div>
-                ))}
-                <div className="flex justify-between gap-3 border-t border-[#f3f3f3] pt-1 font-semibold dark:border-[#17304a]">
-                  <dt>Grand total</dt>
-                  <dd className="tabular-nums">{money(totals.total)}</dd>
-                </div>
-              </dl>
-            </FormSectionBlock>
+            </div>
 
-            <FormSectionBlock icon={<FiCreditCard />} title="Payment Schedule">
-              <PaymentTermsFields value={terms} onChange={setTerms} meta={procMeta} total={totals.total} idPrefix="new-po-terms" />
-              <p className="mt-2 text-[11px] text-[#777777] dark:text-slate-400">
-                The instalments and their due dates are set from these terms and the expected delivery when the PO is saved.
-              </p>
-            </FormSectionBlock>
-
-            <FormSectionBlock icon={<FiMapPin />} title="Delivery Address">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div>
-                  <label className={LABEL} htmlFor="po-bill">Bill To</label>
-                  <textarea id="po-bill" rows={4} className={AREA} value={address.bill_to} onChange={(e) => setAddress((a) => ({ ...a, bill_to: e.target.value }))} />
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-ship">Ship To *</label>
-                  {company && company.warehouses.length > 0 && (
-                    <select
-                      aria-label="Deliver to warehouse"
-                      className={`${FIELD} mb-2`}
-                      value={address.warehouse_id}
-                      onChange={(e) => chooseWarehouse(e.target.value)}
-                    >
-                      {company.warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>{w.name}</option>
-                      ))}
-                      <option value="">Another address</option>
-                    </select>
-                  )}
-                  <textarea
-                    id="po-ship"
-                    rows={3}
-                    className={AREA}
-                    value={address.ship_to}
-                    onChange={(e) => setAddress((a) => ({ ...a, ship_to: e.target.value, warehouse_id: "" }))}
-                  />
-                </div>
-              </div>
-            </FormSectionBlock>
-
-            <FormSectionBlock icon={<FiFileText />} title="Terms">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div>
-                  <label className={LABEL} htmlFor="po-delivery">Delivery Terms</label>
-                  <input id="po-delivery" className={FIELD} placeholder="e.g. Door delivery" value={conditions.delivery_terms} onChange={(e) => setConditions((c) => ({ ...c, delivery_terms: e.target.value }))} />
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-freight">Freight</label>
-                  <input id="po-freight" className={FIELD} placeholder="e.g. Included" value={conditions.freight_terms} onChange={(e) => setConditions((c) => ({ ...c, freight_terms: e.target.value }))} />
-                </div>
-                <div>
-                  <label className={LABEL} htmlFor="po-warranty">Warranty</label>
-                  <input id="po-warranty" className={FIELD} placeholder="e.g. 1 year" value={conditions.warranty_terms} onChange={(e) => setConditions((c) => ({ ...c, warranty_terms: e.target.value }))} />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className={LABEL} htmlFor="po-terms">Terms and Conditions (one per line)</label>
-                  <textarea id="po-terms" rows={5} className={AREA} value={conditions.terms} onChange={(e) => setConditions((c) => ({ ...c, terms: e.target.value }))} />
-                </div>
-                <div className="sm:col-span-3">
-                  <label className={LABEL} htmlFor="po-remarks">Remarks</label>
-                  <textarea id="po-remarks" rows={2} className={AREA} value={conditions.remarks} onChange={(e) => setConditions((c) => ({ ...c, remarks: e.target.value }))} />
-                </div>
-              </div>
-            </FormSectionBlock>
-          </FormCard>
-        </div>
-
-        <div className="space-y-5 xl:sticky xl:top-[var(--form-header-offset,0px)] xl:self-start">
-          <FormCard>
-            <p className="text-[12px] text-[#777777] dark:text-slate-400">Summary</p>
-            <dl className="mt-2 space-y-2 text-[13px]">
+            <dl className="ml-auto mt-4 max-w-[320px] divide-y divide-[#f3f3f3] text-[13px] dark:divide-[#17304a]">
               {[
-                ["Company", company?.name || "—"],
-                ["Vendor", vendor?.name || "—"],
-                ["Products", String(lines.filter(hasProduct).length)],
-                ["Expected delivery", header.expected_delivery || "—"],
+                ["Subtotal", shown(totals.taxable)],
+                [rates.length === 1 ? `GST (${rates[0]}%)` : "GST", shown(totals.gst)],
+                ["Total Payable", shown(totals.total)],
+                ["Amount Paid", "-"],
+                ["Balance Due", shown(totals.total)],
               ].map(([label, value]) => (
-                <div key={label} className="flex items-baseline justify-between gap-3">
-                  <dt className="shrink-0 text-[#777777] dark:text-slate-400">{label}</dt>
-                  <dd className="truncate text-right font-medium text-[#141414] dark:text-white">{value}</dd>
+                <div key={label} className="flex justify-between gap-3 py-2">
+                  <dt className="text-[#777777] dark:text-slate-400">{label}:</dt>
+                  <dd className={`tabular-nums ${label === "Amount Paid" ? "text-rose-600" : "font-medium text-[#141414] dark:text-white"}`}>{value}</dd>
                 </div>
               ))}
             </dl>
-            {lines.some(hasProduct) && (
-              <ul className="mt-3 space-y-2 border-t border-[#f3f3f3] pt-3 text-[12px] dark:border-[#17304a]">
-                {lines.filter(hasProduct).map((line) => (
-                  <li key={line.key} className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 truncate text-[#141414] dark:text-white">{line.product_name}</span>
-                    <span className="shrink-0 text-[#777777] dark:text-slate-400">x{line.quantity || 0}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="mt-3 flex items-baseline justify-between gap-3 border-t border-[#f3f3f3] pt-3 text-[13px] dark:border-[#17304a]">
-              <span className="text-[#777777] dark:text-slate-400">Grand total</span>
-              <span className="font-semibold tabular-nums text-[#141414] dark:text-white">{money(totals.total)}</span>
-            </p>
-            {terms.payment_term_type && (
-              <div className="mt-3 border-t border-[#f3f3f3] pt-3 text-[12px] dark:border-[#17304a]">
-                <p className="text-[#777777] dark:text-slate-400">Payment Terms</p>
-                <ul className="mt-1.5 space-y-1">
+          </FormSectionBlock>
+
+          <div className="mt-6">
+            {/* The split shows beside the form, as the design has it. */}
+            <PaymentTermsFields value={terms} onChange={setTerms} meta={procMeta} idPrefix="new-po-terms" quiet />
+          </div>
+
+          <details className="mt-6 rounded-xl border border-[#e4e4e4] px-4 py-3 dark:border-[#17304a]">
+            <summary className="cursor-pointer text-[13px] font-medium text-[#474747] dark:text-slate-200">Billing, terms and remarks</summary>
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <label className={LABEL} htmlFor="po-ref">Vendor Quotation Ref.</label>
+                <input id="po-ref" className={FIELD} placeholder="Optional" value={header.vendor_reference} onChange={(e) => set("vendor_reference", e.target.value)} />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={LABEL} htmlFor="po-purpose">Purpose</label>
+                <input id="po-purpose" className={FIELD} placeholder="Optional, e.g. stock for the Noida store" value={header.purpose} onChange={(e) => set("purpose", e.target.value)} />
+              </div>
+              <div className="sm:col-span-3">
+                <label className={LABEL} htmlFor="po-bill">Bill To</label>
+                <textarea id="po-bill" rows={3} className={AREA} value={billTo} onChange={(e) => setBillTo(e.target.value)} />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="po-delivery">Delivery Terms</label>
+                <input id="po-delivery" className={FIELD} placeholder="e.g. Door delivery" value={conditions.delivery_terms} onChange={(e) => setConditions((c) => ({ ...c, delivery_terms: e.target.value }))} />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="po-freight">Freight</label>
+                <input id="po-freight" className={FIELD} placeholder="e.g. Included" value={conditions.freight_terms} onChange={(e) => setConditions((c) => ({ ...c, freight_terms: e.target.value }))} />
+              </div>
+              <div>
+                <label className={LABEL} htmlFor="po-warranty">Warranty</label>
+                <input id="po-warranty" className={FIELD} placeholder="e.g. 1 year" value={conditions.warranty_terms} onChange={(e) => setConditions((c) => ({ ...c, warranty_terms: e.target.value }))} />
+              </div>
+              <div className="sm:col-span-3">
+                <label className={LABEL} htmlFor="po-terms">Terms and Conditions (one per line)</label>
+                <textarea id="po-terms" rows={5} className={AREA} value={conditions.terms} onChange={(e) => setConditions((c) => ({ ...c, terms: e.target.value }))} />
+              </div>
+              <div className="sm:col-span-3">
+                <label className={LABEL} htmlFor="po-remarks">Remarks</label>
+                <textarea id="po-remarks" rows={2} className={AREA} value={conditions.remarks} onChange={(e) => setConditions((c) => ({ ...c, remarks: e.target.value }))} />
+              </div>
+            </div>
+          </details>
+        </FormCard>
+
+        <div className="xl:sticky xl:top-[var(--form-header-offset,0px)] xl:self-start">
+          <FormCard>
+            <PrSummary
+              title="Purchase order Summary"
+              totalLabel="Total Amount"
+              total={totals.total}
+              rows={lines.map((line) => ({
+                key: line.requisition_item_id,
+                name: line.product_name,
+                detail: line.specification,
+                quantity: quotedLine(line)?.quantity ?? line.quantity,
+                amount: figures(line, quotedLine(line)).total,
+              }))}
+            />
+
+            <div className="mt-6">
+              <h3 className="mb-2 border-b border-[#f3f3f3] pb-2 text-[12px] font-medium text-[#474747] dark:border-[#17304a] dark:text-slate-300">Payment Terms:</h3>
+              {terms.payment_term_type ? (
+                <ul className="space-y-1 text-[12px]">
                   {previewInstalments(terms, totals.total).map((row) => (
                     <li key={row.label} className="flex items-baseline justify-between gap-3">
-                      <span className="text-[#141414] dark:text-white">{row.pct}% {row.label}</span>
-                      <span className="shrink-0 tabular-nums text-[#555555] dark:text-slate-300">{money(row.amount)}</span>
+                      <span className="text-[#777777] dark:text-slate-400">{row.pct}% {row.label}</span>
+                      <span className="shrink-0 font-medium tabular-nums text-[#141414] dark:text-white">{money(row.amount)}</span>
                     </li>
                   ))}
                 </ul>
-              </div>
-            )}
-            <p className="mt-3 text-[11px] leading-relaxed text-[#777777] dark:text-slate-400">
-              Send For Approval puts it through the approval set for its amount. Save as Draft keeps it to finish later.
-            </p>
+              ) : (
+                <p className="text-[12px] text-slate-400">Choose the payment terms.</p>
+              )}
+            </div>
+
+            <div className="mt-6">
+              <h3 className="mb-3 flex items-center gap-2 border-b border-[#f3f3f3] pb-2 text-[14px] font-medium text-[#474747] dark:border-[#17304a] dark:text-white">
+                <FiFile size={15} /> Attached Documents
+              </h3>
+              <button
+                type="button"
+                onClick={() => fileBox.current?.click()}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={drop}
+                className="flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed border-[#c8c8c8] px-3 py-6 text-center text-[#777777] hover:border-[#233353] dark:border-[#17304a] dark:text-slate-400"
+              >
+                <FiUploadCloud size={18} />
+                <span className="text-[12px]">{uploading ? `Uploading ${uploading}...` : "Drop files or click to upload"}</span>
+                <span className="text-[10px]">PDF, DOC, XLS up to 10MB</span>
+              </button>
+              <input ref={fileBox} type="file" multiple accept={ATTACHMENT_ACCEPT} className="hidden" onChange={(event) => attach(event.target.files)} />
+              {files.length > 0 && (
+                <ul className="mt-3 space-y-2">
+                  {files.map((file, i) => (
+                    <li key={`${file.name}-${i}`} className="flex items-center gap-2 rounded-lg bg-[#f6f6f6] px-3 py-2 text-[12px] dark:bg-[#0b2034]">
+                      <FiFile className="shrink-0 text-rose-500" size={13} />
+                      <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                      <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((c) => c.filter((_, at) => at !== i))} className="shrink-0 rounded p-0.5 text-slate-500 hover:text-rose-600">
+                        <FiX size={13} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </FormCard>
         </div>
       </div>

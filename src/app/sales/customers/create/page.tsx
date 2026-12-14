@@ -29,6 +29,7 @@ import FormPageHeader, {
   SubmitButton,
 } from "@/components/crm/FormPageHeader";
 import { useUIStore } from "@/lib/store/ui.store";
+import { DIAL_CODES } from "@/lib/regions";
 import {
   MAX_ATTACHMENT_BYTES,
   StoredAttachment,
@@ -57,15 +58,6 @@ const FALLBACK_CUSTOMER_TYPES = [
 ];
 
 const COUNTRIES = ["India", "United States", "China", "Malaysia", "Indonesia"];
-
-/** Mobile prefixes offered next to the number, as in the design. */
-const DIAL_CODES = [
-  { code: "+91", flag: "🇮🇳" },
-  { code: "+1", flag: "🇺🇸" },
-  { code: "+86", flag: "🇨🇳" },
-  { code: "+60", flag: "🇲🇾" },
-  { code: "+62", flag: "🇮🇩" },
-];
 
 interface CustomerForm {
   customerType: string;

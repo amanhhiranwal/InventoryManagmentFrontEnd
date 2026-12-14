@@ -71,7 +71,7 @@ type SingleDoc = "gst" | "pan" | "bank" | "msme";
 const TEXT_FIELDS = [
   "name", "vendor_type", "contact_person", "designation", "mobile", "email", "address", "city", "state",
   "pin_code", "gstin", "pan", "bank_name", "account_holder", "account_number", "ifsc", "branch",
-  "bank_address", "account_type", "micr",
+  "bank_address", "account_type", "micr", "bank_pin", "website", "coi_number", "registration_no",
   "payment_terms", "credit_days", "freight_terms", "lead_time_days", "warranty_terms", "remarks",
 ] as const;
 
@@ -319,6 +319,9 @@ export default function VendorForm({ existing }: { existing?: Vendor | null }) {
               {input("city", "City")}
               {input("state", "State")}
               {input("pin_code", "PIN Code", { inputMode: "numeric" })}
+              {input("website", "Website", { maxLength: 255 })}
+              {input("coi_number", "COI Number", { maxLength: 60 })}
+              {input("registration_no", "Registration", { maxLength: 60 })}
             </div>
           </FormSectionBlock>
 
@@ -439,6 +442,7 @@ export default function VendorForm({ existing }: { existing?: Vendor | null }) {
               {input("bank_name", "Bank Name")}
               {input("branch", "Branch")}
               {input("micr", "MICR Code", { inputMode: "numeric", maxLength: 9 })}
+              {input("bank_pin", "Bank PIN Code", { inputMode: "numeric", maxLength: 6 })}
               <div className="sm:col-span-2">
                 <label className={LABEL} htmlFor="v-bank_address">Bank Address</label>
                 {/* Two lines: a branch address is longer than one field shows.

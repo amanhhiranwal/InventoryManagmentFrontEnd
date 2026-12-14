@@ -20,6 +20,15 @@ export const COUNTRIES = [
 
 export type Country = (typeof COUNTRIES)[number] | string;
 
+/** Mobile prefixes offered next to a number, as in the design. */
+export const DIAL_CODES = [
+  { code: "+91", flag: "🇮🇳" },
+  { code: "+1", flag: "🇺🇸" },
+  { code: "+86", flag: "🇨🇳" },
+  { code: "+60", flag: "🇲🇾" },
+  { code: "+62", flag: "🇮🇩" },
+];
+
 const REGIONS: Record<string, string[]> = {
   "United States": [
     "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado",
