@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AxiosError } from "axios";
 
-import { getSalesOrdersApi } from "@/features/salesOrders/api/salesOrders.api";
 import CustomerContactDrawer from "@/components/ui/CustomerContactDrawer";
 import Pagination from "@/components/crm/Pagination";
 import { useCloseOnOutsideClick } from "@/components/crm/useCloseOnOutsideClick";
@@ -43,11 +42,14 @@ import {
   CustomerModel,
   CustomerStage,
   getCustomerActivitiesApi,
+  getAllCustomersApi,
   getCustomerApi,
-  getCustomersApi,
+  getCustomersPageApi,
   logCustomerActivityApi,
   updateCustomerStageApi,
   updateCustomerStatusApi,
+  type CustomerPage,
+  type CustomerQuery,
 } from "@/features/customers/api/customers.api";
 import { getStatesApi } from "@/features/locations/api/locations.api";
 
@@ -205,65 +207,12 @@ export default function CustomersPage() {
 
   const [currentPage, setCurrentPage] = useState(1);
   const PAGE_SIZE = 10;
+  const [total, setTotal] = useState(0);
+  const [options, setOptions] = useState<CustomerPage["options"]>({ assigned_to: [], states: [] });
 
-  /* Who has already bought, and the last order they placed.
-
-     Somebody who has bought is not a lead again: their next order starts
-     from the last one rather than from a blank form or a fresh lead. Read
-     once when the page loads and keyed on the customer's name, which is
-     what the order carries - orders hold no customer id. */
-  const [lastOrderByCustomer, setLastOrderByCustomer] = useState<
-    Record<string, { id: string; number: string }>
-  >({});
-
-  useEffect(() => {
-    getSalesOrdersApi()
-      .then((orders) => {
-        const latest: Record<string, { id: string; number: string }> = {};
-
-        for (const order of [...(orders || [])].sort(
-          (a, b) => Number(a.id) - Number(b.id),
-        )) {
-          const entry = {
-            id: String(order.id),
-            number: order.order_number || "",
-          };
-
-          /* Filed under both names the order carries. An order records the
-             organisation in company_name and the person in customer_name,
-             while a customer record holds the organisation as its name and
-             the person beside it - so matching on one of them only meant a
-             customer who had plainly bought still looked new. */
-          for (const name of [order.company_name, order.customer_name]) {
-            const key = (name || "").trim().toLowerCase();
-            if (key) latest[key] = entry;
-          }
-        }
-
-        setLastOrderByCustomer(latest);
-      })
-      .catch(() => setLastOrderByCustomer({}));
-  }, []);
-
-  /** Their most recent order, looked up by either name on the record. */
-  const lastOrderFor = useCallback(
-    (customer?: { name?: string | null; contact_name?: string | null } | string | null) => {
-      const names =
-        typeof customer === "string" || customer == null
-          ? [customer]
-          : [customer.name, customer.contact_name];
-
-      for (const name of names) {
-        const key = (name || "").trim().toLowerCase();
-        const found = key ? lastOrderByCustomer[key] : undefined;
-
-        if (found) return found;
-      }
-
-      return null;
-    },
-    [lastOrderByCustomer],
-  );
+  /* Each customer's latest order, sent with the page of the list. Kept by
+     id: the record re-read when Contact Details opens does not carry it. */
+  const [lastOrders, setLastOrders] = useState<Record<string, { id: string; number: string }>>({});
 
   /* Contact Details */
   const [drawerCustomer, setDrawerCustomer] = useState<CustomerModel | null>(null);
@@ -279,21 +228,77 @@ export default function CustomersPage() {
 
   const showThenRefresh = useShowThenRefresh();
 
+  const { sort, toggleSort } = useTableSort<CustomerSortKey, Customer>({
+    code: (row) => row.code,
+    name: (row) => row.contactName,
+    company: (row) => row.name,
+    assigned: (row) => row.assignedTo || "",
+    status: (row) => row.status,
+    activity: (row) => row.lastActivity || "",
+  });
+
+  /* What the server narrows and orders the list by; the export reads the same. */
+  const [appliedSearch, setAppliedSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setAppliedSearch(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const query = useMemo<CustomerQuery>(
+    () => ({
+      search: appliedSearch || undefined,
+      status: status && status !== "All" ? status : undefined,
+      customer_type: customerType || undefined,
+      assigned_to: assignedTo || undefined,
+      state: stateFilter || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      sort: sort?.key,
+      direction: sort ? (sort.dir === 1 ? "asc" : "desc") : undefined,
+    }),
+    [appliedSearch, status, customerType, assignedTo, stateFilter, dateFrom, dateTo, sort],
+  );
+
+  /* A narrower or reordered list starts again from its first page. */
+  const [queried, setQueried] = useState(query);
+  if (queried !== query) {
+    setQueried(query);
+    setCurrentPage(1);
+  }
+
+  const latest = useRef(0);
+
   const fetchCustomers = useCallback(async () => {
+    const request = ++latest.current;
     try {
       setLoading(true);
-      await showThenRefresh(["customers"], () => getCustomersApi(), (list) => {
-        setCustomers(list.map(toRow));
+      const params = { ...query, page: currentPage, size: PAGE_SIZE };
+      await showThenRefresh(["customers", params], () => getCustomersPageApi(params), (answer) => {
+        setCustomers(answer.data.map(toRow));
+        setTotal(answer.total);
+        /* The list shrank under this page: go to the last one there is. */
+        if (!answer.data.length && answer.total) setCurrentPage(Math.ceil(answer.total / PAGE_SIZE));
+        setOptions(answer.options);
+        setLastOrders((known) => {
+          const next = { ...known };
+          for (const row of answer.data) {
+            if (row.last_order) next[row.id] = row.last_order;
+            else delete next[row.id];
+          }
+          return next;
+        });
         setLoading(false);
       });
     } catch (error) {
       console.error("Failed to fetch customers:", error);
+      if (request !== latest.current) return;
       setCustomers([]);
+      setTotal(0);
       addToast(errorText(error, "Failed to load customers."), "error");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [addToast, showThenRefresh]);
+  }, [addToast, showThenRefresh, query, currentPage]);
 
   const handleRefreshCustomers = async () => {
     await fetchCustomers();
@@ -335,100 +340,11 @@ export default function CustomersPage() {
   // Filters
   // --------------------------------------------------
 
-  const assignedOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          customers
-            .map((customer) => customer.assignedTo)
-            .filter((value): value is string => Boolean(value)),
-        ),
-      ),
-    [customers],
-  );
+  const assignedOptions = options.assigned_to;
 
   const stateOptions = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          ...masterStates,
-          ...customers
-            .map((customer) => customer.state)
-            .filter((value): value is string => Boolean(value)),
-        ]),
-      ).sort((a, b) => a.localeCompare(b)),
-    [customers, masterStates],
-  );
-
-  const filteredCustomers = useMemo(() => {
-    const searchValue = search.trim().toLowerCase();
-    const fromDate = dateFrom ? new Date(`${dateFrom}T00:00:00`) : null;
-    const toDate = dateTo ? new Date(`${dateTo}T23:59:59`) : null;
-
-    return customers.filter((customer) => {
-      const searchableText = [
-        customer.code,
-        customer.name,
-        customer.contactName,
-        customer.email,
-        customer.phone,
-        customer.category,
-        customer.customerType,
-        customer.assignedTo,
-        customer.state,
-        customer.gst,
-        customer.pan,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-
-      const matchesSearch = !searchValue || searchableText.includes(searchValue);
-      const matchesCustomerType = !customerType || customer.customerType === customerType;
-      const matchesAssigned = !assignedTo || customer.assignedTo === assignedTo;
-      const matchesStatus = !status || status === "All" || customer.status === status;
-      const matchesState = !stateFilter || customer.state === stateFilter;
-
-      let matchesDate = true;
-
-      if (fromDate || toDate) {
-        const activityDate = parseDate(customer.lastActivity);
-
-        if (!activityDate) {
-          matchesDate = false;
-        } else {
-          if (fromDate && activityDate < fromDate) matchesDate = false;
-          if (toDate && activityDate > toDate) matchesDate = false;
-        }
-      }
-
-      return (
-        matchesSearch &&
-        matchesCustomerType &&
-        matchesAssigned &&
-        matchesStatus &&
-        matchesState &&
-        matchesDate
-      );
-    });
-  }, [customers, search, dateFrom, dateTo, customerType, assignedTo, status, stateFilter]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, dateFrom, dateTo, customerType, assignedTo, status, stateFilter]);
-
-  const { sort, toggleSort, sortRows } = useTableSort<CustomerSortKey, Customer>({
-    code: (row) => row.code || "",
-    name: (row) => (row.contactName || row.name || "").toLowerCase(),
-    company: (row) => (row.name || "").toLowerCase(),
-    assigned: (row) => (row.assignedTo || "").toLowerCase(),
-    status: (row) => (row.status || "").toLowerCase(),
-    activity: (row) => new Date(row.lastActivity || 0).getTime() || 0,
-  });
-
-  const paginatedCustomers = sortRows(filteredCustomers).slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE,
+    () => Array.from(new Set([...masterStates, ...options.states])).sort((a, b) => a.localeCompare(b)),
+    [options.states, masterStates],
   );
 
   const clearFilters = () => {
@@ -514,6 +430,13 @@ export default function CustomersPage() {
     getCustomerApi(customer.id)
       .then(applyCustomer)
       .catch(() => undefined);
+  };
+
+  /* A new order carries their details over: from their last order, without
+     its products, or from the customer record when they have never ordered. */
+  const newOrderFor = (customerId: string) => {
+    const order = lastOrders[customerId];
+    router.push(order ? `/sales/orders?repeat=${order.id}` : `/sales/orders?customer=${customerId}`);
   };
 
   const editCustomer = (customer: CustomerModel) => {
@@ -612,18 +535,9 @@ export default function CustomersPage() {
           actions={
             <ListActionsMenu
               name="Customers"
-              rows={filteredCustomers}
+              rows={customers}
               columns={customerColumns}
-              chart={[
-                {
-                  label: "Active",
-                  value: filteredCustomers.filter((row) => row.status === "Active").length,
-                },
-                {
-                  label: "Inactive",
-                  value: filteredCustomers.filter((row) => row.status === "Inactive").length,
-                },
-              ]}
+              fetchRows={async () => (await getAllCustomersApi(query)).map(toRow)}
             />
           }
         />
@@ -787,7 +701,7 @@ export default function CustomersPage() {
               <CgSpinner className="animate-spin text-3xl text-[#233353]" />
               <span className="text-xs font-semibold">Loading customers...</span>
             </div>
-          ) : filteredCustomers.length === 0 ? (
+          ) : customers.length === 0 ? (
             <div className="flex min-h-[320px] flex-col items-center justify-center gap-2 text-center">
               <p className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">
                 No Customers Found
@@ -817,7 +731,7 @@ export default function CustomersPage() {
                   </thead>
 
                   <tbody>
-                    {paginatedCustomers.map((customer) => (
+                    {customers.map((customer) => (
                       <tr
                         key={customer.id}
                         onClick={() => openContactDetails(customer)}
@@ -947,40 +861,27 @@ export default function CustomersPage() {
                                   {/* A customer is not a lead. They have
                                       already been qualified and written
                                       down, so the next thing to do with
-                                      one is sell to them. Their details
-                                      carry over either way: from the last
-                                      order when there is one, from the
-                                      customer record when there is not. */}
-                                  <MenuItem
-                                    icon={<FiShoppingBag />}
-                                    onClick={() => {
-                                      setOpenRowMenu(null);
-
-                                      const order = lastOrderFor(customer.raw);
-
-                                      router.push(
-                                        order
-                                          ? `/sales/orders?repeat=${encodeURIComponent(
-                                              customer.name,
-                                            )}`
-                                          : `/sales/orders?customer=${customer.id}`,
-                                      );
-                                    }}
-                                  >
-                                    New Sales Order
-                                  </MenuItem>
+                                      one is sell to them - unless they are
+                                      marked dead. */}
+                                  {customer.status !== "Inactive" && (
+                                    <MenuItem
+                                      icon={<FiShoppingBag />}
+                                      onClick={() => {
+                                        setOpenRowMenu(null);
+                                        newOrderFor(customer.id);
+                                      }}
+                                    >
+                                      New Sales Order
+                                    </MenuItem>
+                                  )}
 
                                   {/* Only once there is something to copy. */}
-                                  {lastOrderFor(customer.raw) && (
+                                  {customer.status !== "Inactive" && lastOrders[customer.id] && (
                                     <MenuItem
                                       icon={<FiCopy />}
                                       onClick={() => {
                                         setOpenRowMenu(null);
-                                        router.push(
-                                          `/sales/orders?duplicate=${
-                                            lastOrderFor(customer.raw)!.id
-                                          }`,
-                                        );
+                                        router.push(`/sales/orders?duplicate=${lastOrders[customer.id].id}`);
                                       }}
                                     >
                                       Duplicate Last Order
@@ -1019,8 +920,8 @@ export default function CustomersPage() {
               <Pagination
                 page={currentPage}
                 pageSize={PAGE_SIZE}
-                totalItems={filteredCustomers.length}
-                totalPages={Math.max(1, Math.ceil(filteredCustomers.length / PAGE_SIZE))}
+                totalItems={total}
+                totalPages={Math.max(1, Math.ceil(total / PAGE_SIZE))}
                 onPageChange={setCurrentPage}
                 noun="customers"
               />
@@ -1043,19 +944,14 @@ export default function CustomersPage() {
       )}
 
       <CustomerContactDrawer
-        lastOrder={lastOrderFor(drawerCustomer)}
+        lastOrder={drawerCustomer ? lastOrders[drawerCustomer.id] ?? null : null}
         onRepeatOrder={(mode) => {
-          const order = lastOrderFor(drawerCustomer);
+          if (!drawerCustomer) return;
 
-          if (!order) return;
+          if (mode === "repeat") return newOrderFor(drawerCustomer.id);
 
-          router.push(
-            mode === "duplicate"
-              ? `/sales/orders?duplicate=${order.id}`
-              : `/sales/orders?repeat=${encodeURIComponent(
-                  drawerCustomer?.name || "",
-                )}`,
-          );
+          const order = lastOrders[drawerCustomer.id];
+          if (order) router.push(`/sales/orders?duplicate=${order.id}`);
         }}
         customer={drawerCustomer}
         activities={activities}

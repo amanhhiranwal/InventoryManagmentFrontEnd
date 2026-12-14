@@ -9,7 +9,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiBox, FiCreditCard, FiFileText, FiMapPin, FiPlus, FiTrash2 } from "react-icons/fi";
+import { FiBox, FiCreditCard, FiFileText, FiMapPin, FiPlus, FiTrash2, FiTruck, FiUser } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
@@ -37,9 +37,9 @@ import {
   type RequisitionPrefill,
   type Vendor,
 } from "../api/procurement.api";
-import PaymentTermsFields, { EMPTY_TERMS, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
+import PaymentTermsFields, { EMPTY_TERMS, previewInstalments, termsPayload, termsProblem, type TermsValue } from "./PaymentTerms";
 import { PurchaseTypeFields } from "./RequestFields";
-import { ErrorState, Loading, money } from "./shared";
+import { ErrorState, Field, Loading, day, money } from "./shared";
 
 const LABEL = "mb-1.5 block";
 /** For a heading over a control that is not an input (the card styles only <label>). */
@@ -417,10 +417,9 @@ export default function PurchaseOrderForm() {
   return (
     <div className="space-y-5 pb-8">
       <FormPageHeader
-        title="New Purchase Order"
-        parentLabel="Purchase Orders"
+        title="Purchase Order"
+        parentLabel="Purchase Order"
         currentLabel="New"
-        badge=""
         actions={
           <>
             <CancelButton onClick={() => router.push("/procurement/purchase-orders")} />
@@ -435,7 +434,22 @@ export default function PurchaseOrderForm() {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-5">
           <FormCard>
-            <FormSectionBlock first icon={<FiFileText />} title="Order Details">
+            {prefill?.request && (
+              <FormSectionBlock first icon={<FiUser />} title="Requester Info">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="PR ID">{prefill.request.pr_number}</Field>
+                  <Field label="Employee ID">{prefill.request.employee_id}</Field>
+                  <Field label="Requester Name">{prefill.request.requester_name}</Field>
+                  <Field label="Location">{prefill.request.requester_location}</Field>
+                  <Field label="Department">{prefill.request.department_name}</Field>
+                  <Field label="Required by">{day(prefill.request.required_by)}</Field>
+                  <Field label="Cost Company">{prefill.request.company_name}</Field>
+                  <Field label="Requisition Type">{prefill.request.purchase_type_label}</Field>
+                </div>
+              </FormSectionBlock>
+            )}
+
+            <FormSectionBlock first={!prefill?.request} icon={<FiFileText />} title="Order Details">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="sm:col-span-2 lg:col-span-3">
                   <span className={SPAN_LABEL}>Against Requisition</span>
@@ -544,6 +558,24 @@ export default function PurchaseOrderForm() {
                   />
                 </div>
               </div>
+            </FormSectionBlock>
+
+            <FormSectionBlock icon={<FiTruck />} title="Vendor Details">
+              {vendor ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Field label="Vendor Name">{vendor.name}</Field>
+                  <Field label="GST">{vendor.gstin}</Field>
+                  <Field label="PAN">{vendor.pan}</Field>
+                  <Field label="Contact Person">{vendor.contact_person}</Field>
+                  <Field label="Designation">{vendor.designation}</Field>
+                  <Field label="Phone">{vendor.mobile}</Field>
+                  <Field label="Email"><span className="[overflow-wrap:anywhere]">{vendor.email}</span></Field>
+                  <Field label="State">{vendor.state}</Field>
+                  <div className="sm:col-span-2 lg:col-span-4"><Field label="Address"><span className="whitespace-pre-line">{vendorAddress}</span></Field></div>
+                </div>
+              ) : (
+                <p className="text-[13px] text-[#777777] dark:text-slate-400">Choose the vendor above to see their details.</p>
+              )}
             </FormSectionBlock>
 
             <FormSectionBlock
@@ -746,15 +778,8 @@ export default function PurchaseOrderForm() {
               </p>
             </FormSectionBlock>
 
-            <FormSectionBlock icon={<FiMapPin />} title="Vendor and Addresses">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <div>
-                  <span className={SPAN_LABEL}>Vendor Address</span>
-                  <p className="min-h-[76px] whitespace-pre-line rounded-lg bg-slate-50 px-3 py-2 text-[13px] text-[#141414] dark:bg-[#0b2034] dark:text-slate-200">
-                    {vendor ? vendorAddress || "No address on the vendor's record." : "Choose the vendor."}
-                    {vendor?.gstin ? `\nGSTIN: ${vendor.gstin}` : ""}
-                  </p>
-                </div>
+            <FormSectionBlock icon={<FiMapPin />} title="Delivery Address">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <div>
                   <label className={LABEL} htmlFor="po-bill">Bill To</label>
                   <textarea id="po-bill" rows={4} className={AREA} value={address.bill_to} onChange={(e) => setAddress((a) => ({ ...a, bill_to: e.target.value }))} />
@@ -828,10 +853,33 @@ export default function PurchaseOrderForm() {
                 </div>
               ))}
             </dl>
+            {lines.some(hasProduct) && (
+              <ul className="mt-3 space-y-2 border-t border-[#f3f3f3] pt-3 text-[12px] dark:border-[#17304a]">
+                {lines.filter(hasProduct).map((line) => (
+                  <li key={line.key} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 truncate text-[#141414] dark:text-white">{line.product_name}</span>
+                    <span className="shrink-0 text-[#777777] dark:text-slate-400">x{line.quantity || 0}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
             <p className="mt-3 flex items-baseline justify-between gap-3 border-t border-[#f3f3f3] pt-3 text-[13px] dark:border-[#17304a]">
               <span className="text-[#777777] dark:text-slate-400">Grand total</span>
               <span className="font-semibold tabular-nums text-[#141414] dark:text-white">{money(totals.total)}</span>
             </p>
+            {terms.payment_term_type && (
+              <div className="mt-3 border-t border-[#f3f3f3] pt-3 text-[12px] dark:border-[#17304a]">
+                <p className="text-[#777777] dark:text-slate-400">Payment Terms</p>
+                <ul className="mt-1.5 space-y-1">
+                  {previewInstalments(terms, totals.total).map((row) => (
+                    <li key={row.label} className="flex items-baseline justify-between gap-3">
+                      <span className="text-[#141414] dark:text-white">{row.pct}% {row.label}</span>
+                      <span className="shrink-0 tabular-nums text-[#555555] dark:text-slate-300">{money(row.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <p className="mt-3 text-[11px] leading-relaxed text-[#777777] dark:text-slate-400">
               Send For Approval puts it through the approval set for its amount. Save as Draft keeps it to finish later.
             </p>

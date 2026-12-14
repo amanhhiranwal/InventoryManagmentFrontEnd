@@ -1,20 +1,22 @@
 "use client";
 
 /**
- * Pre-Requisition: the requests this person raised (procurement also every
- * approved one, a super admin all), by tab - and "To Approve", the
- * requisitions, purchase requisitions and orders waiting on them. The
- * decision itself is made on the record's own page; the server decides
- * what each person may see and do.
+ * Pre-Requisition: the requests this person raised or approves as manager
+ * (procurement also every approved one, a super admin all), by tab. A
+ * pre-requisition waiting on them is under Pending; "To Approve" is only for
+ * the purchase requisitions and orders waiting on them, which that list does
+ * not hold. The decision itself is made on the record's own page; the server
+ * decides what each person may see and do.
  */
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiMoreVertical, FiPlus } from "react-icons/fi";
+import { FiDownload, FiMoreVertical, FiPlus } from "react-icons/fi";
 
 import { ListPage, ListPageHeader, PrimaryAction, StatGrid, TableCard } from "@/components/crm/ListPageShell";
 import { percentChange } from "@/components/crm/kpiChange";
+import ListActionsMenu, { DropdownButton, exportRows, type ExportColumn } from "@/components/crm/ListActions";
 import Pagination from "@/components/crm/Pagination";
 import QueueTabs from "@/components/crm/QueueTabs";
 import { RowMenu } from "@/components/crm/RowMenu";
@@ -31,7 +33,7 @@ import {
   type Requisition,
   type RequisitionMeta,
 } from "@/features/procurement/api/procurement.api";
-import DataList, { type Column } from "@/features/procurement/components/DataList";
+import DataList, { type Column, type Sort } from "@/features/procurement/components/DataList";
 import { AssignedCell, FilterToolbar, NO_FILTERS, RequestorCell } from "@/features/procurement/components/ListParts";
 import { Empty, ErrorState, Loading, Panel, RemarksPrompt, StagePill, day, money } from "@/features/procurement/components/shared";
 import { useShowThenRefresh } from "@/lib/requestMemory";
@@ -39,7 +41,7 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 const PAGE_SIZE = 20;
 
-/** The tab of things waiting on the signed-in person's approval. */
+/** The tab of purchases waiting on the signed-in person's approval. */
 const WAITING = "WAITING_ON_ME";
 
 const TABS = [
@@ -48,7 +50,21 @@ const TABS = [
   { value: "DRAFT", label: "Draft", count: "DRAFT" },
   { value: "PENDING", label: "Pending", count: "PENDING" },
   { value: "COMPLETED", label: "Completed", count: "COMPLETED" },
+  { value: "REJECTED", label: "Rejected", count: "REJECTED" },
 ] as const;
+
+/** What Export Data writes for the ticked rows (the whole list comes from the server). */
+const EXPORT_COLUMNS: ExportColumn<Requisition>[] = [
+  { header: "RE Number", value: (row) => row.pr_number },
+  { header: "PR Number", value: (row) => row.purchase_number },
+  { header: "Requestor", value: (row) => row.requester_name },
+  { header: "Requestor Email", value: (row) => row.requester_email },
+  { header: "Purpose", value: (row) => row.purchase_type_label },
+  { header: "Cost Center", value: (row) => row.company_name },
+  { header: "Assigned To", value: (row) => row.waiting_on?.approver_label || row.assigned_name },
+  { header: "Requested Date", value: (row) => day(row.pr_date) },
+  { header: "Status", value: (row) => row.stage.toLowerCase() },
+];
 
 const SUB = "mt-0.5 block text-[11px] text-[#777777] dark:text-slate-400";
 const NUMBER = "font-semibold text-[#233353] hover:underline dark:text-sky-300";
@@ -62,17 +78,17 @@ const Chip = ({ children }: { children: React.ReactNode }) => (
   </span>
 );
 
-/** PRs and requests waiting on this person. */
-const waitingColumns = (kind: "request" | "purchase"): Column<Requisition>[] => [
+/** Purchase requisitions waiting on this person, newest first. */
+const WAITING_PURCHASES: Column<Requisition>[] = [
   {
-    header: kind === "purchase" ? "Purchase Requisition" : "Pre-Requisition",
+    header: "Purchase Requisition",
     primary: true,
     cell: (row) => (
       <>
-        <Link href={`/procurement/requisitions/${row.id}${kind === "purchase" ? "/purchase" : ""}`} className={NUMBER}>
-          {kind === "purchase" ? row.purchase_number : row.pr_number}
+        <Link href={`/procurement/requisitions/${row.id}/purchase`} className={NUMBER}>
+          {row.purchase_number}
         </Link>
-        <span className={SUB}>{kind === "purchase" ? row.pr_number : row.purchase_type_label}</span>
+        <span className={SUB}>{row.pr_number}</span>
       </>
     ),
   },
@@ -86,9 +102,7 @@ const waitingColumns = (kind: "request" | "purchase"): Column<Requisition>[] => 
     ),
   },
   { header: "Required By", nowrap: true, cell: (row) => day(row.required_by) },
-  kind === "purchase"
-    ? { header: "Estimate", align: "right", nowrap: true, primary: true, cell: (row) => money(row.estimated_total) }
-    : { header: "Waiting", nowrap: true, primary: true, cell: (row) => `${row.pending_days} day${row.pending_days === 1 ? "" : "s"}` },
+  { header: "Estimate", align: "right", nowrap: true, primary: true, cell: (row) => money(row.estimated_total) },
 ];
 
 /** POs waiting on this person: the amount approval. */
@@ -113,7 +127,7 @@ const WAITING_POS: Column<PurchaseOrder>[] = [
   { header: "Amount", align: "right", nowrap: true, primary: true, cell: (po) => money(po.grand_total, po.currency) },
 ];
 
-type Waiting = { pending: Requisition[]; purchases: Requisition[]; purchase_orders: PurchaseOrder[] };
+type Waiting = { purchases: Requisition[]; purchase_orders: PurchaseOrder[] };
 
 export default function PreRequisitionsPage() {
   const router = useRouter();
@@ -143,6 +157,8 @@ export default function PreRequisitionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
+  const [sort, setSort] = useState<Sort | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchors = useRef<Record<number, HTMLButtonElement | null>>({});
   const [cancelling, setCancelling] = useState<Requisition | null>(null);
   const [busy, setBusy] = useState(false);
@@ -168,6 +184,8 @@ export default function PreRequisitionsPage() {
         search: query || undefined,
         priority: filters.priority || undefined,
         purchase_type: filters.purchase_type || undefined,
+        sort: sort?.key,
+        direction: sort?.direction,
         page,
         size: PAGE_SIZE,
       };
@@ -175,8 +193,9 @@ export default function PreRequisitionsPage() {
         ["pre-requisitions", params],
         () => Promise.all([getApprovalQueueApi(), getMyRequisitionsApi(params)]),
         ([queue, answer]) => {
-          setWaiting({ pending: queue.pending, purchases: queue.purchases || [], purchase_orders: queue.purchase_orders || [] });
+          setWaiting({ purchases: queue.purchases || [], purchase_orders: queue.purchase_orders || [] });
           setList(answer);
+          setSelected(new Set());
           setLoading(false);
         },
       );
@@ -186,7 +205,7 @@ export default function PreRequisitionsPage() {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [tab, query, page, filters, showThenRefresh]);
+  }, [tab, query, page, filters, sort, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});
@@ -207,14 +226,28 @@ export default function PreRequisitionsPage() {
     }
   };
 
-  const waitingCount = waiting ? waiting.pending.length + waiting.purchases.length + waiting.purchase_orders.length : 0;
+  const waitingCount = waiting ? waiting.purchases.length + waiting.purchase_orders.length : 0;
   const summary = list?.summary;
   const change = summary ? percentChange(summary.this_month, summary.last_month) : null;
   const rows = list?.data || [];
+  const chosen = rows.filter((row) => selected.has(row.id));
+  /* "New" means new in procurement's queue. To the requester and their
+     manager the same request is simply approved. */
+  const stageShown = (row: Requisition) => (row.stage === "NEW" && list?.scope === "mine" ? "APPROVED" : row.stage);
+
+  /* A header pressed once sorts ascending, again descending, a third time
+     puts the list back with the latest first. */
+  const sortBy = (key: string) => {
+    setSort((current) =>
+      current?.key !== key ? { key, direction: "asc" } : current.direction === "asc" ? { key, direction: "desc" } : null,
+    );
+    setPage(1);
+  };
 
   const columns: Column<Requisition>[] = [
     {
       header: "RE Number",
+      sortKey: "number",
       primary: true,
       nowrap: true,
       cell: (row) => (
@@ -226,12 +259,12 @@ export default function PreRequisitionsPage() {
         </>
       ),
     },
-    { header: "Requestor", cell: (row) => <RequestorCell row={row} /> },
-    { header: "Purpose", cell: (row) => row.purchase_type_label || "—" },
-    { header: "Cost Center", cell: (row) => <Chip>{costCentre(row)}</Chip> },
-    { header: "Assigned To", cell: (row) => <AssignedCell row={row} /> },
-    { header: "Requested Date", nowrap: true, cell: (row) => day(row.pr_date) },
-    { header: "Status", primary: true, cell: (row) => <StagePill stage={row.status === "RETURNED" ? "REJECTED" : row.stage} /> },
+    { header: "Requestor", sortKey: "requestor", cell: (row) => <RequestorCell row={row} /> },
+    { header: "Purpose", sortKey: "purpose", cell: (row) => row.purchase_type_label || "—" },
+    { header: "Cost Center", sortKey: "cost_center", cell: (row) => <Chip>{costCentre(row)}</Chip> },
+    { header: "Assigned To", sortKey: "assigned", cell: (row) => <AssignedCell row={row} /> },
+    { header: "Requested Date", sortKey: "date", nowrap: true, cell: (row) => day(row.pr_date) },
+    { header: "Status", sortKey: "status", primary: true, cell: (row) => <StagePill stage={stageShown(row)} /> },
     {
       header: "Actions",
       align: "right",
@@ -276,9 +309,62 @@ export default function PreRequisitionsPage() {
     },
   ];
 
+  const purchaseTable = (dense: boolean) => (
+    <DataList
+      dense={dense}
+      rows={waiting?.purchases || []}
+      columns={WAITING_PURCHASES}
+      rowKey={(row) => row.id}
+      rowHref={(row) => `/procurement/requisitions/${row.id}/purchase`}
+    />
+  );
+  const orderTable = (dense: boolean) => (
+    <DataList
+      dense={dense}
+      rows={waiting?.purchase_orders || []}
+      columns={WAITING_POS}
+      rowKey={(po) => po.id}
+      rowHref={(po) => `/procurement/purchase-orders/${po.id}`}
+    />
+  );
+  const queues = [
+    { title: "Purchase requisitions", count: waiting?.purchases.length ?? 0, table: purchaseTable },
+    { title: "Purchase orders", count: waiting?.purchase_orders.length ?? 0, table: orderTable },
+  ].filter((queue) => queue.count > 0);
+
   return (
     <ListPage>
-      <ListPageHeader title="Pre-Requisition" refreshing={loading} onRefresh={load} />
+      <ListPageHeader
+        title="Pre-Requisition"
+        refreshing={loading}
+        onRefresh={load}
+        actions={
+          /* The whole list as Excel needs its own tick on Roles & Access; ticked rows
+             on screen can be taken as a file by the same people. */
+          <ListActionsMenu
+            name="Pre-Requisition"
+            columns={EXPORT_COLUMNS}
+            rows={rows}
+            server={{ path: "/api/v1/exports/pre-requisitions", permission: "requisition.export" }}
+            extra={
+              hasPermission("requisition.export")
+                ? (close) =>
+                    chosen.length > 0 && tab !== WAITING ? (
+                      <DropdownButton
+                        icon={<FiDownload size={14} />}
+                        onClick={() => {
+                          exportRows("Pre-Requisition selected", EXPORT_COLUMNS, chosen.map((row) => ({ ...row, stage: stageShown(row) })));
+                          close();
+                        }}
+                      >
+                        Export {chosen.length} selected
+                      </DropdownButton>
+                    ) : null
+                : undefined
+            }
+          />
+        }
+      />
 
       <StatGrid cols={4}>
         <StatCard
@@ -330,36 +416,17 @@ export default function PreRequisitionsPage() {
         ) : loading && !list ? (
           <Loading text="Loading requisitions..." />
         ) : tab === WAITING ? (
-          waitingCount === 0 ? (
+          queues.length === 0 ? (
             <Empty text="Nothing to approve right now." />
+          ) : queues.length === 1 ? (
+            queues[0].table(false)
           ) : (
             <div className="space-y-5 p-4">
-              {(["request", "purchase"] as const).map((kind) => {
-                const items = (kind === "purchase" ? waiting?.purchases : waiting?.pending) || [];
-                if (!items.length) return null;
-                return (
-                  <Panel key={kind} title={`${kind === "purchase" ? "Purchase requisitions" : "Pre-requisitions"} to approve (${items.length})`}>
-                    <DataList
-                      dense
-                      rows={items}
-                      columns={waitingColumns(kind)}
-                      rowKey={(row) => row.id}
-                      rowHref={(row) => `/procurement/requisitions/${row.id}${kind === "purchase" ? "/purchase" : ""}`}
-                    />
-                  </Panel>
-                );
-              })}
-              {(waiting?.purchase_orders.length ?? 0) > 0 && (
-                <Panel title={`Purchase orders to approve (${waiting?.purchase_orders.length})`}>
-                  <DataList
-                    dense
-                    rows={waiting?.purchase_orders || []}
-                    columns={WAITING_POS}
-                    rowKey={(po) => po.id}
-                    rowHref={(po) => `/procurement/purchase-orders/${po.id}`}
-                  />
+              {queues.map((queue) => (
+                <Panel key={queue.title} title={`${queue.title} to approve (${queue.count})`}>
+                  {queue.table(true)}
                 </Panel>
-              )}
+              ))}
             </div>
           )
         ) : rows.length === 0 ? (
@@ -373,7 +440,24 @@ export default function PreRequisitionsPage() {
             }
           />
         ) : (
-          <DataList rows={rows} columns={columns} rowKey={(row) => row.id} rowHref={(row) => `/procurement/requisitions/${row.id}`} />
+          <DataList
+            rows={rows}
+            columns={columns}
+            rowKey={(row) => row.id}
+            rowHref={(row) => `/procurement/requisitions/${row.id}`}
+            sort={sort}
+            onSort={sortBy}
+            selected={selected}
+            onSelect={(row, checked) =>
+              setSelected((current) => {
+                const next = new Set(current);
+                if (checked) next.add(row.id);
+                else next.delete(row.id);
+                return next;
+              })
+            }
+            onSelectAll={(checked) => setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())}
+          />
         )}
 
         {tab !== WAITING && (
@@ -390,7 +474,7 @@ export default function PreRequisitionsPage() {
 
       <Modal isOpen={cancelling !== null} onClose={() => !busy && setCancelling(null)} title={cancelling ? `Cancel ${cancelling.pr_number}` : ""}>
         {cancelling && (
-          <RemarksPrompt title={`Cancel ${cancelling.pr_number}`} confirmLabel="Cancel Requisition" danger busy={busy} onCancel={() => setCancelling(null)} onConfirm={cancel} />
+          <RemarksPrompt title={`Cancel ${cancelling.pr_number}`} required={cancelling.status !== "DRAFT"} confirmLabel="Cancel Requisition" danger busy={busy} onCancel={() => setCancelling(null)} onConfirm={cancel} />
         )}
       </Modal>
     </ListPage>

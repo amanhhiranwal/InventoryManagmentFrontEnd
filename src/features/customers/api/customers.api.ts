@@ -83,6 +83,8 @@ export interface CustomerModel {
   created_at?: string;
   updated_at?: string;
   last_activity_at?: string;
+  /** Sent with a page of the list: their latest order, for copying. */
+  last_order?: { id: string; number: string } | null;
 }
 
 export type CustomerPayload = Partial<
@@ -135,8 +137,35 @@ export interface CustomerActivity {
    API
 ========================================================= */
 
-export const getCustomersApi = async (): Promise<CustomerModel[]> => {
-  const { data } = await api.get("/api/v1/customers");
+/** The list's search box, filters and sorted column, applied by the server. */
+export type CustomerQuery = {
+  search?: string;
+  status?: string;
+  customer_type?: string;
+  assigned_to?: string;
+  state?: string;
+  date_from?: string;
+  date_to?: string;
+  sort?: string;
+  direction?: "asc" | "desc";
+};
+
+export interface CustomerPage {
+  data: CustomerModel[];
+  total: number;
+  counts: { Active: number; Inactive: number };
+  /** What the filter drop-downs offer, across the whole list. */
+  options: { assigned_to: string[]; states: string[] };
+}
+
+/** One page, searched and filtered across every customer the caller can see. */
+export const getCustomersPageApi = async (
+  params: CustomerQuery & { page: number; size: number },
+): Promise<CustomerPage> => (await api.get("/api/v1/customers", { params })).data;
+
+/** Every match, for Export Data. */
+export const getAllCustomersApi = async (params: CustomerQuery): Promise<CustomerModel[]> => {
+  const { data } = await api.get("/api/v1/customers", { params });
   return Array.isArray(data?.data) ? data.data : [];
 };
 

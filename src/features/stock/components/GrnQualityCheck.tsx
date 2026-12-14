@@ -73,6 +73,15 @@ export default function GrnQualityCheck({ grn, onPosted }: { grn: Grn; onPosted:
       setPosting(true);
       const posted = await inspectGrnApi(grn.id, lines);
       addToast(`GRN ${posted.grn_number} generated. Accepted goods are now available.`, "success");
+      // Goods bought for a pre-requisition go on to the person who asked.
+      for (const issue of posted.requester_issues ?? []) {
+        addToast(
+          issue.document
+            ? `${qty(issue.units)} unit(s) for ${issue.pr_number} are held for the requester under ${issue.document}. Approve it on Department Issue to hand them over.`
+            : `${issue.pr_number}: not issued to the requester. ${issue.error} Raise the issue from Stock > Department Issues.`,
+          issue.document ? "info" : "warning",
+        );
+      }
       onPosted(posted);
     } catch (err: unknown) {
       addToast(errorText(err, "Could not post the GRN."), "error");

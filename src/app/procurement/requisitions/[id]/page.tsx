@@ -15,6 +15,7 @@ import { FiArrowLeft, FiCheck, FiEdit2, FiGitBranch, FiInfo, FiPlus, FiTruck, Fi
 import { ProcessStep, SectionCard } from "@/components/crm/DetailSections";
 import FormPageHeader, { CancelButton } from "@/components/crm/FormPageHeader";
 import { AttachmentList } from "@/features/attachments/AttachmentList";
+import { hasPermission } from "@/features/auth/utils/permissions";
 import {
   cancelRequisitionApi,
   decideRequisitionApi,
@@ -44,7 +45,8 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 /** Each acts at once, on what is written in Remarks. */
 type Action = "APPROVE" | "RETURN" | "CANCEL" | "PROCUREMENT_CANCEL";
-/** What needs a reason: rejecting, and procurement cancelling. */
+/** What needs a reason: rejecting, and procurement cancelling. The requester
+ *  cancelling needs one too, unless it is only a draft (see ``decide``). */
 const NEEDS_REASON: Action[] = ["RETURN", "PROCUREMENT_CANCEL"];
 type StepState = "done" | "current" | "todo";
 
@@ -146,7 +148,9 @@ export default function RequisitionDetailPage() {
         setPr((await decideRequisitionApi(pr.id, kind, remarks)).data);
       }
       setRemark("");
-      addToast(kind === "APPROVE" ? "Approved." : kind === "RETURN" ? "Rejected, and the requester has been told." : "Requisition cancelled.", "success");
+      /* Named, so it is clear which request was decided. */
+      const done = kind === "APPROVE" ? "approved." : kind === "RETURN" ? "rejected, and the requester has been told." : "cancelled.";
+      addToast(`${pr.pr_number} ${done}`, "success");
     } catch {
       /* The reason is shown by the API client; what was written stays. */
     } finally {
@@ -155,11 +159,13 @@ export default function RequisitionDetailPage() {
   };
 
   /* No pop-up: approving, rejecting and cancelling take what is written in
-     Remarks, and ask for it, with where to write it, when a reason is needed. */
+     Remarks, and ask for it, with where to write it, when a reason is needed.
+     Leaving a draft behind needs none: nothing was sent to anyone. */
   const decide = async (kind: Action) => {
     if (busy) return;
     const remarks = remark.trim();
-    if (NEEDS_REASON.includes(kind) && !remarks) {
+    const needsReason = NEEDS_REASON.includes(kind) || (kind === "CANCEL" && pr.status !== "DRAFT");
+    if (needsReason && !remarks) {
       remarkBox.current?.focus();
       return addToast(`Write the reason in Remarks, then press ${kind === "RETURN" ? "Reject" : "Cancel"}.`, "error");
     }
@@ -219,8 +225,15 @@ export default function RequisitionDetailPage() {
         badge=""
         after={
           <>
+            {/* "New" is procurement's word; the requester and manager see it as approved. */}
             <StagePill
-              stage={pr.status === "RETURNED" ? "REJECTED" : pr.stage === "APPROVED" && pr.allocated_at && !pr.purchase_number ? "ALLOTMENT" : pr.stage}
+              stage={
+                pr.stage === "APPROVED" && pr.allocated_at && !pr.purchase_number
+                  ? "ALLOTMENT"
+                  : pr.stage === "NEW" && !pr.is_procurement && !hasPermission("procurement.read")
+                    ? "APPROVED"
+                    : pr.stage
+              }
             />
             {pr.priority === "HIGH" || pr.priority === "URGENT" ? (
               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:bg-rose-950/30">High</span>
@@ -284,6 +297,7 @@ export default function RequisitionDetailPage() {
             <ApprovalBanner
               state="PENDING"
               heading={pr.can_decide ? undefined : "Waiting for approval"}
+              reason={pr.can_decide ? `${pr.pr_number} needs to be approved before the items can be procured.` : undefined}
               steps={approvals.filter((a) => a.round === pr.approval_round)}
               requestedBy={pr.requester_name}
               requestedAt={pr.submitted_at}
@@ -316,7 +330,6 @@ export default function RequisitionDetailPage() {
                 ["Location", pr.requester_location],
                 ["Department", pr.department_name],
                 ["Company Cost", pr.company_name],
-                ["Cost Center", pr.cost_center_code],
               ]}
             />
           </SectionCard>

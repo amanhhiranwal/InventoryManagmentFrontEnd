@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   LuBell,
+  LuBookOpen,
   LuCheckCheck,
   LuClipboardList,
   LuFileText,
@@ -29,6 +30,8 @@ const MODULE_ICON: Record<string, React.ReactNode> = {
   quotation: <LuFileText size={14} />,
   sales_order: <LuClipboardList size={14} />,
   proforma_invoice: <LuReceiptText size={14} />,
+  purchase_requisition: <LuBookOpen size={14} />,
+  purchase_order: <LuFileText size={14} />,
 };
 
 const MODULE_LABEL: Record<string, string> = {
@@ -37,6 +40,8 @@ const MODULE_LABEL: Record<string, string> = {
   quotation: "Proposal",
   sales_order: "Sales Order",
   proforma_invoice: "Proforma Invoice",
+  purchase_requisition: "Requisition",
+  purchase_order: "Purchase Order",
 };
 
 /** "Just now", "5 min ago", "3 hr ago", "2 days ago", then the date. */
@@ -182,7 +187,10 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[380px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl dark:border-[#17304a] dark:bg-[#071929]">
+        /* On a phone the bell is not at the screen's edge, so a panel hung from
+           it ran off the left side. There it is placed against the screen
+           itself, under the navbar; from tablet width it hangs from the bell. */
+        <div className="fixed inset-x-3 top-[64px] z-50 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[380px] dark:border-[#17304a] dark:bg-[#071929]">
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-[#17304a]">
             <div>
               <p className="text-[14px] font-semibold text-[#141414] dark:text-white">
@@ -218,7 +226,7 @@ export default function NotificationBell() {
             </div>
           </div>
 
-          <div className="max-h-[420px] overflow-y-auto">
+          <div className="max-h-[min(420px,calc(100dvh-9rem))] overflow-y-auto">
             {loading && items.length === 0 ? (
               <p className="py-10 text-center text-xs text-slate-400">Loading…</p>
             ) : visible.length === 0 ? (

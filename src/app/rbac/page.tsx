@@ -130,6 +130,9 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
     { key: "grn.post", title: "Post GRN Receipt (into Quarantine)" },
     { key: "grn.approve", title: "Quality Check (release Accepted Goods)" },
   ],
+  "requisition.create": [
+    { key: "requisition.export", title: "Export Data (download all to Excel)" },
+  ],
   /* Procurement's working permissions (app/core/procurement.py). */
   "procurement.read": [
     { key: "procurement.manage", title: "Work Requisitions: Allocate Stock, Raise PR, Quotations" },
@@ -140,6 +143,7 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
   ],
   "purchase_order.read": [
     { key: "purchase_order.manage", title: "Create & Move Purchase Orders" },
+    { key: "purchase_order.export", title: "Export Data (download all to Excel)" },
   ],
   /* The business coordinator's Sales Order list also shows orders waiting
      for approval, read only, naming the approver each is with. Checked on

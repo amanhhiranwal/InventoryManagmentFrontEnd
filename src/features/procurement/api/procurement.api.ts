@@ -43,6 +43,15 @@ export interface CompanyOption {
   name: string;
 }
 
+/** An address typed in for "Others", as its parts. */
+export interface AddressParts {
+  line1: string;
+  line2: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
 /** A warehouse a requisition can be delivered to. */
 export interface DeliveryWarehouse {
   id: string;
@@ -139,6 +148,8 @@ export interface RequisitionItem {
   delivery_location_id?: string | null;
   delivery_location?: string | null;
   delivery_address?: string | null;
+  /** For "Others": the address as typed, in parts. */
+  delivery_parts?: AddressParts | null;
   product_name: string;
   sku?: string | null;
   category?: string | null;
@@ -311,6 +322,9 @@ export interface RequisitionMeta {
   companies: CompanyOption[];
   warehouses: DeliveryWarehouse[];
   matrix: ApprovalMatrix;
+  /** The number a new pre-requisition would get. A preview: whoever saves
+   *  first gets it, and the saved message says which was given. */
+  next_number?: string;
   me: {
     id: string | null;
     name: string;
@@ -334,7 +348,7 @@ export const getMyRequisitionsApi = async (params: Record<string, unknown>) =>
   (await api.get("/api/v1/purchase-requisitions/mine", { params })).data as {
     data: Requisition[];
     total: number;
-    /** By tab: ALL, NEW, DRAFT, PENDING, COMPLETED. */
+    /** By tab: ALL, NEW, DRAFT, PENDING, COMPLETED, REJECTED. */
     counts: Record<string, number>;
     /** Whose list this is: their own, procurement's, or everyone's. */
     scope: "mine" | "procurement" | "all";
@@ -391,7 +405,6 @@ export const savePurchaseRequisitionApi = async (payload: RequisitionPayload, id
 export const decidePurchaseApi = async (id: number, decision: "APPROVE" | "REJECT", remarks: string): Promise<Answer> =>
   (await api.post(`/api/v1/purchase-requisitions/${id}/purchase/decision`, { decision, remarks })).data;
 export const getApprovalQueueApi = async (): Promise<{
-  pending: Requisition[];
   /** Purchase requisitions waiting on this person. */
   purchases: Requisition[];
   decided: Requisition[];
@@ -786,6 +799,18 @@ export interface PurchaseOrderItem {
   total: number;
 }
 
+/** Who asked for the goods and for what: a PO's "Requester Info". */
+export interface RequestInfo {
+  pr_number: string;
+  employee_id?: string | null;
+  requester_name?: string | null;
+  requester_location?: string | null;
+  department_name?: string | null;
+  company_name?: string | null;
+  purchase_type_label?: string | null;
+  required_by?: string | null;
+}
+
 export interface PurchaseOrder {
   id: number;
   po_number: string;
@@ -834,6 +859,28 @@ export interface PurchaseOrder {
   item_count: number;
   next_actions: string[];
   requester_name?: string | null;
+  /** The list's own columns: the vendor's email and place, what the order is
+      for, who in procurement has it and when the request began. */
+  vendor_email?: string | null;
+  vendor_location?: string | null;
+  purpose?: string | null;
+  assigned_name?: string | null;
+  pr_date?: string | null;
+  /** On the order's own page: the request behind it and the vendor. */
+  requisition?: RequestInfo | null;
+  vendor?: {
+    name: string;
+    contact_person?: string | null;
+    designation?: string | null;
+    mobile?: string | null;
+    email?: string | null;
+    address?: string | null;
+    city?: string | null;
+    state?: string | null;
+    pin_code?: string | null;
+    gstin?: string | null;
+    pan?: string | null;
+  } | null;
   waiting_on?: ApprovalStepRow | null;
   can_decide?: boolean;
   /** Procurement: fill in and submit instalments. */
@@ -930,6 +977,9 @@ export const paymentActionApi = async (
 /** The Purchase Orders KPI row, across every PO (not the page on screen). */
 export interface PurchaseOrderSummary {
   committed: { count: number; value: number };
+  drafts: { count: number; value: number };
+  /** Every order that is not cancelled, with how many began this month and last. */
+  total: { count: number; value: number; this_month: number; last_month: number };
   pending_approval: { count: number; value: number };
   to_receive: { count: number; value: number };
   received: { count: number; value: number };
@@ -942,6 +992,8 @@ export const getPurchaseOrdersApi = async (params: Record<string, unknown>) =>
     data: PurchaseOrder[];
     total: number;
     counts: Record<string, number>;
+    /** The tabs: all, draft, pending, confirmed, completed, cancelled. */
+    stages: Record<string, number>;
     summary: PurchaseOrderSummary;
   };
 /** New Purchase Order: the caller's companies, each with its Bill To and warehouses. */
@@ -997,6 +1049,7 @@ export interface RequisitionPrefill {
   purchase_type_other?: string | null;
   purpose: string | null;
   preferred_vendor_id: number | null;
+  request?: RequestInfo;
   items: {
     id: number;
     product_name: string;

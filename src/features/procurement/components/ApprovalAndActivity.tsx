@@ -90,7 +90,7 @@ export function ApprovalBanner({
 
       {refusals.length > 0 && (
         <div className="mt-3 rounded-lg border border-white/60 bg-white/60 p-3 dark:border-white/10 dark:bg-[#0b2034]/60">
-          <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Previous decisions to note</p>
+          <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Previous Rejection History</p>
           {refusals.map((step) => (
             <div key={step.id} className="mt-2 flex gap-2">
               {step.decision === "REJECTED" ? (

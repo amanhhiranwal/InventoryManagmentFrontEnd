@@ -65,6 +65,9 @@ export interface Grn {
   created_at?: string | null;
   lines: GrnLine[];
   totals: { ordered: number; received: number; accepted: number; rejected: number; damaged: number };
+  /** Only on the answer to a quality check: what became of each pre-requisition's
+      share of the accepted goods, the issue raised for the requester or why not. */
+  requester_issues?: { requisition_id: number; pr_number: string; units: number; document: string | null; error: string | null }[];
 }
 
 export interface Letterhead {

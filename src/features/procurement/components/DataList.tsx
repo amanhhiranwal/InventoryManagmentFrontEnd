@@ -10,6 +10,7 @@
 
 import { useRouter } from "next/navigation";
 import { MouseEvent, ReactNode } from "react";
+import { FiChevronDown, FiChevronUp } from "react-icons/fi";
 
 import { LIST_TABLE } from "@/components/crm/ListPageShell";
 
@@ -23,7 +24,11 @@ export interface Column<T> {
   width?: string;
   /** Keep the column on one line (dates, amounts). */
   nowrap?: boolean;
+  /** What the server sorts this column by; the header becomes a button. */
+  sortKey?: string;
 }
+
+export type Sort = { key: string; direction: "asc" | "desc" };
 
 const HEAD = "px-3 py-3 text-[12px] font-normal text-[#777777] dark:text-slate-400";
 const CELL = "px-3 py-3 align-top text-[13px] text-[#141414] dark:text-slate-200";
@@ -36,6 +41,11 @@ export default function DataList<T>({
   dense = false,
   rowHref,
   onRowClick,
+  sort,
+  onSort,
+  selected,
+  onSelect,
+  onSelectAll,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -49,6 +59,14 @@ export default function DataList<T>({
   rowHref?: (row: T) => string;
   /** Or run this instead, e.g. open a dialog. */
   onRowClick?: (row: T) => void;
+  /** The column the list is sorted by; pressing a sortable header calls
+      ``onSort`` with its key. Table layout only. */
+  sort?: Sort | null;
+  onSort?: (key: string) => void;
+  /** Tick boxes down the left, for the rows in ``selected``. Table layout only. */
+  selected?: ReadonlySet<string | number>;
+  onSelect?: (row: T, checked: boolean) => void;
+  onSelectAll?: (checked: boolean) => void;
 }) {
   const router = useRouter();
 
@@ -77,11 +95,42 @@ export default function DataList<T>({
       <table className={`hidden w-full table-auto text-left md:table ${LIST_TABLE}`}>
         <thead>
           <tr>
-            {columns.map((c) => (
-              <th key={c.header} className={`${HEAD} ${c.width || ""} ${c.align === "right" ? "text-right" : ""}`}>
-                {c.header}
+            {onSelect && (
+              <th className={`${HEAD} w-9`}>
+                <input
+                  type="checkbox"
+                  aria-label="Select every row on this page"
+                  checked={rows.length > 0 && rows.every((row) => selected?.has(rowKey(row)))}
+                  onChange={(event) => onSelectAll?.(event.target.checked)}
+                />
               </th>
-            ))}
+            )}
+            {columns.map((c) => {
+              const active = c.sortKey !== undefined && sort?.key === c.sortKey;
+              return (
+                <th
+                  key={c.header}
+                  aria-sort={active ? (sort?.direction === "asc" ? "ascending" : "descending") : undefined}
+                  className={`${HEAD} ${c.width || ""} ${c.align === "right" ? "text-right" : ""}`}
+                >
+                  {c.sortKey !== undefined && onSort ? (
+                    <button
+                      type="button"
+                      onClick={() => onSort(c.sortKey as string)}
+                      className={`inline-flex items-center gap-1 hover:text-[#233353] dark:hover:text-white ${active ? "!text-[#233353] dark:!text-white" : ""}`}
+                    >
+                      {c.header}
+                      <span aria-hidden className="flex flex-col leading-none">
+                        <FiChevronUp size={9} className={active && sort?.direction === "asc" ? "opacity-100" : "opacity-30"} />
+                        <FiChevronDown size={9} className={active && sort?.direction === "desc" ? "opacity-100" : "opacity-30"} />
+                      </span>
+                    </button>
+                  ) : (
+                    c.header
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -93,6 +142,16 @@ export default function DataList<T>({
                 clickable ? "cursor-pointer" : ""
               }`}
             >
+              {onSelect && (
+                <td className={`${CELL} ${pad} w-9`}>
+                  <input
+                    type="checkbox"
+                    aria-label="Select this row"
+                    checked={Boolean(selected?.has(rowKey(row)))}
+                    onChange={(event) => onSelect(row, event.target.checked)}
+                  />
+                </td>
+              )}
               {columns.map((c) => (
                 <td
                   key={c.header}
