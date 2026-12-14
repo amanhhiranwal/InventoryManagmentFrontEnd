@@ -43,13 +43,15 @@ export interface CompanyOption {
   name: string;
 }
 
-/** An address typed in for "Others", as its parts. */
+/** A typed-in delivery address, as its parts. */
 export interface AddressParts {
   line1: string;
   line2: string;
   city: string;
   state: string;
   pincode: string;
+  /** Missing on addresses saved before the country was asked for. */
+  country?: string;
 }
 
 /** A warehouse a requisition can be delivered to. */
@@ -59,6 +61,7 @@ export interface DeliveryWarehouse {
   company_id: string;
   company_name: string;
   address: string;
+  parts: AddressParts;
 }
 
 export interface ApprovalMatrix {
@@ -150,6 +153,8 @@ export interface RequisitionItem {
   delivery_address?: string | null;
   /** For "Others": the address as typed, in parts. */
   delivery_parts?: AddressParts | null;
+  /** The address field by field: as typed in, or from the warehouse's record. */
+  delivery_fields?: AddressParts | null;
   product_name: string;
   sku?: string | null;
   category?: string | null;

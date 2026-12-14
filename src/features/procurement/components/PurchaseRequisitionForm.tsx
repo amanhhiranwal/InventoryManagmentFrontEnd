@@ -3,12 +3,12 @@
 /* The "Purchase Requisition Form": procurement's own purchase, with no
  * pre-requisition behind it - for a new one, a draft, or a rejected one being
  * resubmitted.
- * Quantities, tax, estimated prices and where each line goes; the approval
+ * Quantities, tax, estimated prices and where it all goes; the approval
  * follows the amount. The server repeats every check. */
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiBox, FiCheckCircle, FiInfo, FiPlus, FiStar, FiTrash2 } from "react-icons/fi";
+import { FiBox, FiCheckCircle, FiInfo, FiMapPin, FiPlus, FiStar, FiTrash2 } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
@@ -28,14 +28,19 @@ import { BudgetCheck, PrSummary, REMARK_BOX } from "./PreRequisitionParts";
 import ProductInput from "./ProductInput";
 import {
   CELL,
-  DeliveryCell,
+  DateBox,
+  DeliveryAddressFields,
   Info,
+  LINE_BOX,
+  LINE_HEAD,
   PriorityChips,
   PurchaseTypeFields,
   QtyStepper,
+  TaxBox,
   deliveryBody,
-  deliveryProblem,
+  deliveryIssue,
   deliveryOf,
+  shareDelivery,
   type Delivery,
 } from "./RequestFields";
 import SalesOrderFields from "./SalesOrderFields";
@@ -58,7 +63,7 @@ type Line = {
 const LABEL = "mb-1.5 block";
 const FIELD = "w-full rounded-lg border bg-white px-3 outline-none focus:border-[#233353] dark:bg-[#071929]";
 /** S.No, product, specification, category, quantity, tax, price, remove. */
-const LINE_GRID = "xl:grid-cols-[32px_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1fr)_112px_64px_104px_32px]";
+const LINE_GRID = "xl:grid-cols-[48px_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_116px_88px_108px_44px]";
 
 const blankLine = (key: number): Line => ({
   key,
@@ -105,18 +110,20 @@ export default function PurchaseRequisitionForm({
   const nextKey = useRef(existing?.items?.length || 1);
   const [lines, setLines] = useState<Line[]>(() =>
     existing?.items?.length
-      ? existing.items.map((item, i) => ({
-          key: i,
-          product_name: item.product_name,
-          sku: item.sku || "",
-          category: item.category || "",
-          specification: item.specification || "",
-          uom: item.uom || "Nos",
-          quantity: item.quantity ? String(item.quantity) : "",
-          tax_percent: item.tax_percent != null ? String(item.tax_percent) : "",
-          est_unit_price: item.est_unit_price != null ? String(item.est_unit_price) : "",
-          delivery: deliveryOf(item),
-        }))
+      ? shareDelivery(
+          existing.items.map((item, i) => ({
+            key: i,
+            product_name: item.product_name,
+            sku: item.sku || "",
+            category: item.category || "",
+            specification: item.specification || "",
+            uom: item.uom || "Nos",
+            quantity: item.quantity ? String(item.quantity) : "",
+            tax_percent: item.tax_percent != null ? String(item.tax_percent) : "",
+            est_unit_price: item.est_unit_price != null ? String(item.est_unit_price) : "",
+            delivery: deliveryOf(item),
+          })),
+        )
       : [blankLine(0)],
   );
   const [remarks, setRemarks] = useState("");
@@ -148,15 +155,18 @@ export default function PurchaseRequisitionForm({
   const set = (key: keyof typeof header, value: string) => setHeader((c) => ({ ...c, [key]: value }));
   const setLine = (key: number, patch: Partial<Line>) =>
     setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
-  const addLine = () => setLines((current) => [...current, blankLine(nextKey.current++)]);
+  /* A new line goes where the others go. */
+  const addLine = () => setLines((current) => [...current, { ...blankLine(nextKey.current++), delivery: current[0].delivery }]);
+  const setDelivery = (delivery: Delivery) => setLines((current) => current.map((line) => ({ ...line, delivery })));
 
   /* An order's products become the lines, unpriced. */
   const pickOrder = (order: SalesOrderOption) => {
     setHeader((c) => ({ ...c, sales_order_id: String(order.id), customer_name: order.customer_name }));
     if (!order.lines.length) return;
-    setLines(
+    setLines((current) =>
       order.lines.map((line) => ({
         ...blankLine(nextKey.current++),
+        delivery: current[0].delivery,
         product_name: line.product_name,
         sku: line.sku || "",
         specification: line.specification || "",
@@ -202,10 +212,8 @@ export default function PurchaseRequisitionForm({
       if (!name) return "Every line needs a product.";
       if (!(Number(line.quantity) > 0)) return `${name}: enter the quantity.`;
       if (!(Number(line.est_unit_price) > 0)) return `${name}: enter the estimated price.`;
-      const delivery = deliveryProblem(line.delivery);
-      if (delivery) return `${name}: ${delivery.replace(/\.$/, "")}.`;
     }
-    return null;
+    return deliveryIssue(used.map((line) => ({ name: line.product_name.trim(), delivery: line.delivery })));
   };
 
   const save = async (submit: boolean) => {
@@ -312,7 +320,7 @@ export default function PurchaseRequisitionForm({
             <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
               <div>
                 <label className={LABEL} htmlFor="prq-required">Required by Date *</label>
-                <input id="prq-required" type="date" min={today} className={FIELD} value={header.required_by} onChange={(e) => set("required_by", e.target.value)} />
+                <DateBox id="prq-required" min={today} className={FIELD} value={header.required_by} onChange={(value) => set("required_by", value)} />
               </div>
               <div>
                 <label className={LABEL} htmlFor="prq-company">Company Name *</label>
@@ -376,6 +384,12 @@ export default function PurchaseRequisitionForm({
             </div>
           </FormSectionBlock>
 
+          <FormSectionBlock icon={<FiMapPin />} title="Delivery Address">
+            <div className="mt-4">
+              <DeliveryAddressFields lines={lines.map((line) => line.delivery)} stores={stores} companyChosen={Boolean(header.company_id)} onChange={setDelivery} />
+            </div>
+          </FormSectionBlock>
+
           <FormSectionBlock
             icon={<FiBox />}
             title="Products & Order Items"
@@ -386,71 +400,72 @@ export default function PurchaseRequisitionForm({
             }
           >
             <div className="rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
-              <div className={`hidden gap-2 border-b border-[#e4e4e4] px-3 py-3 text-[12px] text-[#777777] xl:grid dark:border-[#17304a] dark:text-slate-400 ${LINE_GRID}`} aria-hidden>
-                <span>S.No</span>
-                <span>Product</span>
-                <span>Specification</span>
-                <span>Category</span>
-                <span className="text-center">Qty</span>
-                <span>Tax %</span>
-                <span>Est. Price</span>
-                <span />
+              <div className={`hidden border-b border-[#e4e4e4] text-[12px] text-[#777777] xl:grid dark:border-[#17304a] dark:text-slate-400 ${LINE_GRID}`} aria-hidden>
+                <span className={`${LINE_HEAD} text-center`}>S.No</span>
+                <span className={LINE_HEAD}>Product</span>
+                <span className={LINE_HEAD}>Specification</span>
+                <span className={LINE_HEAD}>Category</span>
+                <span className={`${LINE_HEAD} text-center`}>Qty</span>
+                <span className={LINE_HEAD}>Tax</span>
+                <span className={LINE_HEAD}>EST. Price</span>
+                <span className={LINE_HEAD} />
               </div>
-              <ol className="divide-y divide-[#f3f3f3] dark:divide-[#17304a]">
+              <ol className="max-xl:divide-y max-xl:divide-[#f3f3f3] xl:py-1.5 dark:max-xl:divide-[#17304a]">
                 {lines.map((line, index) => {
                   const n = index + 1;
                   const name = line.product_name.trim() || `item ${n}`;
+                  const cell = "col-span-2 min-w-0 xl:col-span-1 xl:px-2.5";
+                  const label = "mb-1 block text-[11px] text-[#777777] xl:sr-only";
                   return (
-                    <li key={line.key} className="px-3 py-3">
-                      <div className={`grid grid-cols-2 items-start gap-2 ${LINE_GRID}`}>
-                        <span className="col-span-2 text-[12px] font-medium text-[#141414] xl:col-span-1 xl:pt-2 dark:text-white">
-                          <span className="xl:hidden">Item </span>{n}
-                        </span>
-                        <div className="col-span-2 xl:col-span-1">
-                          <ProductInput
-                            label={`Product ${n}`}
-                            className={CELL}
-                            companyId={header.company_id}
-                            value={line.product_name}
-                            onType={(text) => setLine(line.key, { product_name: text, sku: "" })}
-                            onPick={(product) =>
-                              setLine(line.key, {
-                                product_name: product.name,
-                                sku: product.sku,
-                                specification: product.specification || line.specification,
-                                category: product.category || line.category,
-                                uom: product.unit || line.uom,
-                              })
-                            }
-                          />
-                        </div>
-                        <textarea aria-label={`Specification ${n}`} rows={2} className={`${CELL} col-span-2 h-auto min-h-[38px] resize-y xl:col-span-1`} placeholder="Size, configuration or colour" value={line.specification} onChange={(e) => setLine(line.key, { specification: e.target.value })} />
-                        <input aria-label={`Category ${n}`} className={`${CELL} col-span-2 xl:col-span-1`} placeholder="Category" value={line.category} onChange={(e) => setLine(line.key, { category: e.target.value })} />
-                        <div className="col-span-2 flex items-center gap-2 xl:col-span-1 xl:justify-center">
-                          <span className="text-[11px] text-[#777777] xl:hidden">Qty</span>
-                          <QtyStepper name={name} value={line.quantity} onChange={(quantity) => setLine(line.key, { quantity })} />
-                        </div>
-                        <label className="block">
-                          <span className="mb-1 block text-[11px] text-[#777777] xl:sr-only">Tax %<span className="sr-only"> of {name}</span></span>
-                          <input className={CELL} type="number" min="0" max="100" step="any" placeholder="-" value={line.tax_percent} onChange={(e) => setLine(line.key, { tax_percent: e.target.value })} />
-                        </label>
-                        <label className="block">
-                          <span className="mb-1 block text-[11px] text-[#777777] xl:sr-only">Est. price<span className="sr-only"> per unit of {name}</span></span>
-                          <input className={CELL} type="number" min="0" step="any" placeholder="Per unit" value={line.est_unit_price} onChange={(e) => setLine(line.key, { est_unit_price: e.target.value })} />
-                        </label>
-                        <button
-                          type="button"
-                          aria-label={`Remove item ${n}`}
-                          disabled={lines.length === 1}
-                          onClick={() => setLines((c) => c.filter((row) => row.key !== line.key))}
-                          className="col-span-2 justify-self-end rounded-md p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-30 xl:col-span-1 dark:hover:bg-rose-950/20"
-                        >
-                          <FiTrash2 size={13} />
-                        </button>
+                    <li key={line.key} className={`grid grid-cols-2 items-center gap-2 px-3 py-3 xl:gap-0 xl:px-0 xl:py-1.5 ${LINE_GRID}`}>
+                      <span className="col-span-2 text-[12px] font-medium text-[#141414] xl:col-span-1 xl:text-center dark:text-white">
+                        <span className="xl:hidden">Item </span>{n}
+                      </span>
+                      <div className={cell}>
+                        <ProductInput
+                          label={`Product ${n}`}
+                          className={LINE_BOX}
+                          companyId={header.company_id}
+                          value={line.product_name}
+                          onType={(text) => setLine(line.key, { product_name: text, sku: "" })}
+                          onPick={(product) =>
+                            setLine(line.key, {
+                              product_name: product.name,
+                              sku: product.sku,
+                              specification: product.specification || line.specification,
+                              category: product.category || line.category,
+                              uom: product.unit || line.uom,
+                            })
+                          }
+                        />
                       </div>
-                      <div className="mt-2 max-w-xl xl:pl-10">
-                        <DeliveryCell name={name} stores={stores} companyChosen={Boolean(header.company_id)} value={line.delivery} onChange={(delivery) => setLine(line.key, { delivery })} />
+                      <div className={cell}>
+                        <textarea aria-label={`Specification ${n}`} rows={2} className={`${LINE_BOX} block resize-none !py-1.5 leading-[15px]`} placeholder={"Size, colour or\nconfiguration"} value={line.specification} onChange={(e) => setLine(line.key, { specification: e.target.value })} />
                       </div>
+                      <div className={cell}>
+                        <input aria-label={`Category ${n}`} className={LINE_BOX} placeholder="Category" value={line.category} onChange={(e) => setLine(line.key, { category: e.target.value })} />
+                      </div>
+                      <div className="col-span-2 flex items-center gap-2 xl:col-span-1 xl:justify-center">
+                        <span className="text-[11px] text-[#777777] xl:hidden">Qty</span>
+                        <QtyStepper bare name={name} value={line.quantity} onChange={(quantity) => setLine(line.key, { quantity })} />
+                      </div>
+                      <label className="block min-w-0 xl:px-2.5">
+                        <span className={label}>Tax %<span className="sr-only"> of {name}</span></span>
+                        <TaxBox value={line.tax_percent} onChange={(tax_percent) => setLine(line.key, { tax_percent })} />
+                      </label>
+                      <label className="block min-w-0 xl:px-2.5">
+                        <span className={label}>Est. price<span className="sr-only"> per unit of {name}</span></span>
+                        <input className={LINE_BOX} type="number" min="0" step="any" placeholder="-" value={line.est_unit_price} onChange={(e) => setLine(line.key, { est_unit_price: e.target.value })} />
+                      </label>
+                      <button
+                        type="button"
+                        aria-label={`Remove item ${n}`}
+                        disabled={lines.length === 1}
+                        onClick={() => setLines((c) => c.filter((row) => row.key !== line.key))}
+                        className="col-span-2 justify-self-end rounded-md p-2 text-rose-500 hover:bg-rose-50 disabled:opacity-30 xl:col-span-1 xl:justify-self-center dark:hover:bg-rose-950/20"
+                      >
+                        <FiTrash2 size={14} />
+                      </button>
                     </li>
                   );
                 })}

@@ -19,7 +19,11 @@ export default function DashboardLayout({
         <div className="flex min-w-0 flex-1 flex-col">
           <Navbar />
 
-          <main className="flex-grow overflow-y-auto p-5 bg-[#f3f3f3] dark:bg-[#020b12] text-slate-900 dark:text-slate-100 transition-colors duration-300">
+          {/* relative keeps absolutely placed content (screen-reader labels
+              among it) inside this scroll area. Without it such an element
+              far down a long page stretched the document and put a second
+              scrollbar, with a blank strip, under the whole app. */}
+          <main className="relative flex-grow overflow-y-auto p-5 bg-[#f3f3f3] dark:bg-[#020b12] text-slate-900 dark:text-slate-100 transition-colors duration-300">
             <RouteAccessGuard>{children}</RouteAccessGuard>
           </main>
         </div>

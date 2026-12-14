@@ -8,8 +8,8 @@
  * Approval goes to the reporting manager. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FiBox, FiCalendar, FiInfo, FiPlus, FiStar, FiTrash2 } from "react-icons/fi";
+import { useCallback, useEffect, useState } from "react";
+import { FiBox, FiInfo, FiPlus, FiStar, FiTrash2 } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
@@ -25,7 +25,7 @@ import {
   type RequisitionMeta,
 } from "../api/procurement.api";
 import ProductInput from "./ProductInput";
-import { CELL, Info, PriorityChips, QtyStepper } from "./RequestFields";
+import { CELL, DateBox, Info, LINE_BOX, LINE_HEAD, PriorityChips, QtyStepper } from "./RequestFields";
 import { ErrorState, Loading, money } from "./shared";
 
 type Line = {
@@ -43,10 +43,6 @@ const LABEL = "mb-1.5 block";
 const FIELD = "w-full rounded-lg border bg-white px-3 outline-none focus:border-[#233353] dark:bg-[#071929]";
 /** S.No, product, specification, category, quantity, remove. */
 const LINE_GRID = "md:grid-cols-[52px_minmax(0,1.3fr)_minmax(0,1.3fr)_minmax(0,1fr)_128px_44px]";
-/** A column heading, ruled off from the next as the design draws it. */
-const LINE_HEAD = "border-r border-[#e4e4e4] px-2.5 py-3 last:border-r-0 dark:border-[#17304a]";
-/** The three boxes of a line are one height, so they sit level. */
-const LINE_BOX = `${CELL} h-11`;
 
 export default function RequisitionForm({ existing }: { existing?: Requisition | null }) {
   const router = useRouter();
@@ -77,7 +73,6 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
       : [blankLine()],
   );
   const [saving, setSaving] = useState<"draft" | "submit" | null>(null);
-  const dateBox = useRef<HTMLInputElement>(null);
 
   const loadMeta = useCallback(() => {
     setMetaError(null);
@@ -222,25 +217,7 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
             <div className="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 md:grid-cols-2">
               <div>
                 <label className={LABEL} htmlFor="pr-required">Required by Date *</label>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Open the calendar"
-                    onClick={() => (dateBox.current?.showPicker ? dateBox.current.showPicker() : dateBox.current?.focus())}
-                    className="flex h-[39px] w-10 shrink-0 items-center justify-center rounded-lg border border-[#d1d1d1] bg-white text-[#474747] hover:bg-slate-50 dark:border-[#17304a] dark:bg-[#071929] dark:text-slate-300"
-                  >
-                    <FiCalendar size={15} />
-                  </button>
-                  <input
-                    ref={dateBox}
-                    id="pr-required"
-                    type="date"
-                    min={today}
-                    className={`${FIELD} min-w-0 [&::-webkit-calendar-picker-indicator]:hidden`}
-                    value={header.required_by}
-                    onChange={(e) => set("required_by", e.target.value)}
-                  />
-                </div>
+                <DateBox id="pr-required" min={today} className={FIELD} value={header.required_by} onChange={(value) => set("required_by", value)} />
               </div>
               <div>
                 <label className={LABEL} htmlFor="pr-company">Company Cost *</label>

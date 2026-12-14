@@ -16,6 +16,40 @@ import { money } from "./shared";
 
 export const COLUMN_CARD = "h-fit min-w-0 space-y-8 rounded-xl bg-white p-5 dark:border dark:border-[#17304a] dark:bg-[#071929]";
 
+function InfoRow({ label, value, className = "" }: { label: string; value: ReactNode; className?: string }) {
+  return (
+    <div className={`flex items-start gap-2 ${className}`}>
+      <dt className="w-[140px] shrink-0 text-[12px] text-[#777777] dark:text-slate-400">{label}:</dt>
+      <dd className="min-w-0 text-[12px] font-semibold text-[#141414] [overflow-wrap:anywhere] dark:text-white">
+        {value === null || value === undefined || value === "" ? "-" : value}
+      </dd>
+    </div>
+  );
+}
+
+/** A delivery address read-only, field by field in the order it is filled in.
+ *  An address kept only as text (saved before the fields) is shown as it is. */
+export function DeliveryInfo({ item, products }: { item: RequisitionItem; products?: string[] }) {
+  const fields = item.delivery_fields;
+  return (
+    <dl className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+      {products && <InfoRow className="md:col-span-2" label="For" value={products.join(", ")} />}
+      <InfoRow className="md:col-span-2" label="Deliver To" value={item.delivery_location || (item.delivery_address ? "Others" : "")} />
+      {fields ? (
+        <>
+          <InfoRow label="Street Address" value={[fields.line1, fields.line2].filter(Boolean).join(", ")} />
+          <InfoRow label="PIN / ZIP Code" value={fields.pincode} />
+          <InfoRow label="City" value={fields.city} />
+          <InfoRow label="State / Province" value={fields.state} />
+          <InfoRow label="Country" value={fields.country} />
+        </>
+      ) : (
+        <InfoRow className="md:col-span-2" label="Address" value={item.delivery_address && <span className="whitespace-pre-line">{item.delivery_address}</span>} />
+      )}
+    </dl>
+  );
+}
+
 /** Two columns of "label: value", filled top to bottom. */
 export function InfoColumns({ left, right }: { left: [string, ReactNode][]; right: [string, ReactNode][] }) {
   return (
@@ -23,12 +57,7 @@ export function InfoColumns({ left, right }: { left: [string, ReactNode][]; righ
       {[left, right].map((rows, i) => (
         <dl key={i} className="space-y-3">
           {rows.map(([label, value]) => (
-            <div key={label} className="flex items-start gap-2">
-              <dt className="w-[140px] shrink-0 text-[12px] text-[#777777] dark:text-slate-400">{label}:</dt>
-              <dd className="min-w-0 text-[12px] font-semibold text-[#141414] [overflow-wrap:anywhere] dark:text-white">
-                {value === null || value === undefined || value === "" ? "-" : value}
-              </dd>
-            </div>
+            <InfoRow key={label} label={label} value={value} />
           ))}
         </dl>
       ))}
