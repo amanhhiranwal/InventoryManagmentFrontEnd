@@ -89,6 +89,7 @@ export default function PaymentTermsFields({
   total,
   idPrefix = "terms",
   required = true,
+  quiet = false,
 }: {
   value: TermsValue;
   onChange: (value: TermsValue) => void;
@@ -96,6 +97,8 @@ export default function PaymentTermsFields({
   /** The PO total, for the instalment preview. */
   total?: number;
   idPrefix?: string;
+  /** Show only the terms until they are chosen. */
+  quiet?: boolean;
   /** False where terms are optional (a vendor's usual terms). */
   required?: boolean;
 }) {
@@ -150,7 +153,7 @@ export default function PaymentTermsFields({
             </select>
           </div>
         )}
-        <div className={hasAdvance || days ? "" : "sm:col-span-2"}>
+        <div className={`${hasAdvance || days ? "" : "sm:col-span-2"} ${quiet && !kind ? "hidden" : ""}`}>
           <label className={LABEL} htmlFor={`${idPrefix}-mode`}>Paid by</label>
           <select id={`${idPrefix}-mode`} className={INPUT} value={value.payment_mode} onChange={(e) => set({ payment_mode: e.target.value })}>
             {modes.map((m) => (

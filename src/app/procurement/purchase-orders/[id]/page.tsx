@@ -39,6 +39,7 @@ import {
 } from "@/features/procurement/api/procurement.api";
 import { ActivityHistory, ApprovalBanner } from "@/features/procurement/components/ApprovalAndActivity";
 import DataList, { Totals } from "@/features/procurement/components/DataList";
+import { AttachmentList } from "@/features/attachments/AttachmentList";
 import { DetailHeader } from "@/features/procurement/components/DetailParts";
 import PaymentTermsFields, {
   EMPTY_TERMS,
@@ -552,6 +553,17 @@ export default function PurchaseOrderDetailPage() {
             </div>
           </Panel>
 
+          {po.contact_name && (
+            <Panel title="Primary Contact">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Field label="Full Name">{po.contact_name}</Field>
+                <Field label="Designation">{po.contact_designation}</Field>
+                <Field label="Mobile Number">{po.contact_mobile}</Field>
+                <Field label="Email Address"><span className="[overflow-wrap:anywhere]">{po.contact_email}</span></Field>
+              </div>
+            </Panel>
+          )}
+
           <Panel title="Terms">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Delivery Terms">{po.delivery_terms}</Field>
@@ -595,6 +607,11 @@ export default function PurchaseOrderDetailPage() {
                 <Link href={`/procurement/requisitions/${po.requisition_id}`} className={LINK}>View</Link>
               </li>
             </ul>
+            {po.attachments && po.attachments.length > 0 && (
+              <div className="mt-3">
+                <AttachmentList files={po.attachments} />
+              </div>
+            )}
           </Panel>
 
           <Panel title="Workflow">

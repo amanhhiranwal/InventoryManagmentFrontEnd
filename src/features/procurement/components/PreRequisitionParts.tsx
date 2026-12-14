@@ -16,7 +16,7 @@ import { money } from "./shared";
 
 export const COLUMN_CARD = "h-fit min-w-0 space-y-8 rounded-xl bg-white p-5 dark:border dark:border-[#17304a] dark:bg-[#071929]";
 
-function InfoRow({ label, value, className = "" }: { label: string; value: ReactNode; className?: string }) {
+export function InfoRow({ label, value, className = "" }: { label: string; value: ReactNode; className?: string }) {
   return (
     <div className={`flex items-start gap-2 ${className}`}>
       <dt className="w-[140px] shrink-0 text-[12px] text-[#777777] dark:text-slate-400">{label}:</dt>
@@ -177,13 +177,17 @@ export function BudgetCheck({ budget }: { budget: NonNullable<Requisition["budge
 export function PrSummary({
   rows,
   total,
+  title = "PR Summary",
+  totalLabel = "Est. Total",
 }: {
   rows: { key: string | number; name: string; detail?: string | null; quantity: number | string; amount: number }[];
   total: number;
+  title?: string;
+  totalLabel?: string;
 }) {
   return (
     <div>
-      <h3 className="mb-2 text-[12px] text-[#777777] dark:text-slate-400">PR Summary</h3>
+      <h3 className="mb-2 text-[12px] text-[#777777] dark:text-slate-400">{title}</h3>
       <div className="overflow-hidden rounded-lg border border-[#ececec] dark:border-[#17304a]">
         <ul className="space-y-2 px-3 py-3">
           {rows.length === 0 && <li className="text-[12px] text-slate-400">No products yet.</li>}
@@ -199,7 +203,7 @@ export function PrSummary({
           ))}
         </ul>
         <div className="flex items-center justify-between bg-[#f6f6f6] px-3 py-2 text-[12px] dark:bg-[#0b2034]">
-          <span>Est. Total</span>
+          <span>{totalLabel}</span>
           <span className="font-semibold tabular-nums">{money(total)}</span>
         </div>
       </div>

@@ -25,7 +25,7 @@ import {
   type RequisitionMeta,
 } from "../api/procurement.api";
 import ProductInput from "./ProductInput";
-import { CELL, DateBox, Info, LINE_BOX, LINE_HEAD, PriorityChips, QtyStepper } from "./RequestFields";
+import { CELL, DateBox, Info, LINE_BOX, LINE_HEAD, PriorityChips, QtyStepper, RequisitionTypeFields } from "./RequestFields";
 import { ErrorState, Loading, money } from "./shared";
 
 type Line = {
@@ -233,28 +233,16 @@ export default function RequisitionForm({ existing }: { existing?: Requisition |
                   ))}
                 </select>
               </div>
-              <div>
-                <label className={LABEL} htmlFor="pr-type">Requisition Type *</label>
-                <select id="pr-type" className={FIELD} value={type} onChange={(e) => set("purchase_type", e.target.value)}>
-                  <option value="">Select here</option>
-                  {meta.pre_requisition_types.map((t) => (
-                    <option key={t.value} value={t.value}>{t.label}</option>
-                  ))}
-                </select>
-              </div>
-              {type === "OTHER" && (
-                /* Directly under Requisition Type, not beside it. */
-                <div className="md:col-start-1">
-                  <label className={LABEL} htmlFor="pr-type-other">Please Specify Requisition Type *</label>
-                  <input
-                    id="pr-type-other"
-                    className={FIELD}
-                    maxLength={150}
-                    value={header.purchase_type_other}
-                    onChange={(e) => set("purchase_type_other", e.target.value)}
-                  />
-                </div>
-              )}
+              <RequisitionTypeFields
+                idPrefix="pr"
+                types={meta.pre_requisition_types}
+                value={type}
+                other={header.purchase_type_other}
+                onChange={(value) => set("purchase_type", value)}
+                onOtherChange={(value) => set("purchase_type_other", value)}
+                fieldClass={FIELD}
+                labelClass={LABEL}
+              />
               {type === "PROJECT" && (
                 <div className="pt-2 md:col-span-2">
                   <h4 className="border-b border-[#f3f3f3] pb-3 text-[15px] font-medium text-[#474747] dark:border-[#17304a] dark:text-white">

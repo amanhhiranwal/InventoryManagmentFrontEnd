@@ -570,6 +570,10 @@ export interface Vendor {
   /** Current, CC (cash credit) or OD (overdraft). */
   account_type?: string | null;
   micr?: string | null;
+  bank_pin?: string | null;
+  website?: string | null;
+  coi_number?: string | null;
+  registration_no?: string | null;
   product_categories: string[];
   brands: string[];
   payment_terms?: string | null;
@@ -829,6 +833,12 @@ export interface PurchaseOrder {
   vendor_address?: string | null;
   vendor_gstin?: string | null;
   vendor_reference?: string | null;
+  contact_name?: string | null;
+  contact_designation?: string | null;
+  contact_mobile?: string | null;
+  contact_email?: string | null;
+  /** The files sent with the order. */
+  attachments?: StoredAttachment[];
   quotation_id: number;
   quotation_number?: string | null;
   quotation_version?: string | null;
@@ -1011,22 +1021,19 @@ export interface PurchaseOrderFormMeta {
   }[];
   terms: string[];
   gst_rates: number[];
-}
-export interface CatalogueItem {
-  sku: string;
-  name: string | null;
-  unit: string | null;
-  hsn: string | null;
-  has_serials: boolean;
+  /** The number a new order would take, unless someone saves one first. */
+  next_number?: string;
 }
 export const getPurchaseOrderFormMetaApi = async (): Promise<PurchaseOrderFormMeta> =>
   (await api.get("/api/v1/purchase-orders/form-meta")).data.data;
-export const getPurchaseOrderCatalogueApi = async (companyId: string, search?: string): Promise<CatalogueItem[]> =>
-  (await api.get("/api/v1/purchase-orders/catalogue", { params: { company_id: companyId, search: search || undefined } })).data.data;
+export const updateVendorBankApi = async (id: number, payload: Record<string, string>): Promise<{ data: Vendor; message: string }> =>
+  (await api.patch(`/api/v1/vendors/${id}/bank`, payload)).data;
 /** An approved desk requisition with lines still to order. */
 export interface RequisitionOption {
   id: number;
   pr_number: string;
+  /** The purchase requisition's number, when one was raised. */
+  purchase_number?: string | null;
   purpose: string | null;
   company_name: string | null;
   requester_name: string | null;
@@ -1051,6 +1058,8 @@ export interface RequisitionPrefill {
   required_by: string | null;
   delivery_location: string | null;
   delivery_address?: string | null;
+  /** The same address field by field, when it can be read that way. */
+  delivery_fields?: AddressParts | null;
   purchase_type_other?: string | null;
   purpose: string | null;
   preferred_vendor_id: number | null;
@@ -1064,6 +1073,8 @@ export interface RequisitionPrefill {
     quantity: number;
     est_unit_price: number | null;
     tax_percent: number | null;
+    specification?: string | null;
+    category?: string | null;
   }[];
   quotations: {
     id: number;

@@ -3,7 +3,7 @@
 /* The pieces the procurement forms share - the pre-requisition, the purchase
  * requisition and the direct PO - so a fix to any of them lands once: "label:
  * value" rows, the priority chips, the quantity stepper, the delivery address
- * and the purchase type with its "Others" box. */
+ * and the requisition type with its "Others" box. */
 
 import { ReactNode, useEffect, useId, useRef, useState } from "react";
 import { FiCalendar, FiMinus, FiPlus } from "react-icons/fi";
@@ -398,18 +398,17 @@ export function DeliveryAddressFields({
   );
 }
 
-export function PurchaseTypeFields({
+/** Requisition Type and, for "Others", the box that says which - directly
+ *  under it, never beside it. For the two requisition forms' two-column grid. */
+export function RequisitionTypeFields({
   idPrefix,
   types,
   value,
   other,
   onChange,
   onOtherChange,
-  disabled,
   fieldClass,
   labelClass,
-  label = "Purchase Type",
-  placeholder,
 }: {
   idPrefix: string;
   types: Option[];
@@ -417,35 +416,24 @@ export function PurchaseTypeFields({
   other: string;
   onChange: (type: string) => void;
   onOtherChange: (text: string) => void;
-  disabled?: boolean;
   fieldClass: string;
   labelClass: string;
-  label?: string;
-  /** A first, empty choice, for a form where nothing is picked yet. */
-  placeholder?: string;
 }) {
   return (
     <>
       <div>
-        <label className={labelClass} htmlFor={`${idPrefix}-type`}>{label} *</label>
-        <select id={`${idPrefix}-type`} className={fieldClass} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
-          {placeholder && <option value="">{placeholder}</option>}
+        <label className={labelClass} htmlFor={`${idPrefix}-type`}>Requisition Type *</label>
+        <select id={`${idPrefix}-type`} className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">Select here</option>
           {types.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>
       </div>
       {value === "OTHER" && (
-        <div>
-          <label className={labelClass} htmlFor={`${idPrefix}-type-other`}>Specify {label} *</label>
-          <input
-            id={`${idPrefix}-type-other`}
-            className={fieldClass}
-            maxLength={150}
-            value={other}
-            disabled={disabled}
-            onChange={(e) => onOtherChange(e.target.value)}
-          />
+        <div className="md:col-start-1">
+          <label className={labelClass} htmlFor={`${idPrefix}-type-other`}>Please Specify Requisition Type *</label>
+          <input id={`${idPrefix}-type-other`} className={fieldClass} maxLength={150} value={other} onChange={(e) => onOtherChange(e.target.value)} />
         </div>
       )}
     </>
