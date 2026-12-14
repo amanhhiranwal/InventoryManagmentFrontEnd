@@ -345,7 +345,7 @@ export const getMyRequisitionsApi = async (params: Record<string, unknown>) =>
   (await api.get("/api/v1/purchase-requisitions/mine", { params })).data as {
     data: Requisition[];
     total: number;
-    /** By tab: ALL, NEW, DRAFT, PENDING, COMPLETED. */
+    /** By tab: ALL, NEW, DRAFT, PENDING, COMPLETED, REJECTED. */
     counts: Record<string, number>;
     /** Whose list this is: their own, procurement's, or everyone's. */
     scope: "mine" | "procurement" | "all";

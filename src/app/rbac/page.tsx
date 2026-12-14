@@ -130,6 +130,9 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
     { key: "grn.post", title: "Post GRN Receipt (into Quarantine)" },
     { key: "grn.approve", title: "Quality Check (release Accepted Goods)" },
   ],
+  "requisition.create": [
+    { key: "requisition.export", title: "Export Data (download all to Excel)" },
+  ],
   /* Procurement's working permissions (app/core/procurement.py). */
   "procurement.read": [
     { key: "procurement.manage", title: "Work Requisitions: Allocate Stock, Raise PR, Quotations" },

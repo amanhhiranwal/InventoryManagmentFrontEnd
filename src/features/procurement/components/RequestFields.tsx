@@ -60,19 +60,25 @@ export function QtyStepper({
   onChange,
   name,
   min = 0,
+  bare = false,
 }: {
   value: string;
   onChange: (next: string) => void;
   /** What is being counted, for screen readers. */
   name: string;
   min?: number;
+  /** The number without a box between the two buttons. */
+  bare?: boolean;
 }) {
   const number = Number(value) || 0;
   const step = (by: number) => {
     const next = Math.max(min, number + by);
     onChange(next ? String(next) : "");
   };
-  const button = "flex h-7 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 disabled:opacity-30 dark:border-[#17304a]";
+  const button = `flex h-7 ${bare ? "w-7" : "w-6"} shrink-0 items-center justify-center rounded-md border border-slate-200 disabled:opacity-30 dark:border-[#17304a]`;
+  const box = bare
+    ? "field-compact w-9 rounded-md bg-transparent py-1.5 text-center text-[12px] outline-none focus-visible:ring-1 focus-visible:ring-[#233353] dark:text-white"
+    : `${CELL} !w-12 text-center`;
   return (
     <span className="flex items-center gap-1">
       <button type="button" aria-label={`Fewer of ${name}`} disabled={number <= min} onClick={() => step(-1)} className={button}>
@@ -82,7 +88,7 @@ export function QtyStepper({
         aria-label={`Quantity of ${name}`}
         inputMode="decimal"
         placeholder="0"
-        className={`${CELL} !w-12 text-center`}
+        className={box}
         value={value}
         onChange={(event) => /^\d*\.?\d*$/.test(event.target.value) && onChange(event.target.value)}
       />

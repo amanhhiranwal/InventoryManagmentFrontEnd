@@ -15,6 +15,7 @@ import { FiArrowLeft, FiCheck, FiEdit2, FiGitBranch, FiInfo, FiPlus, FiTruck, Fi
 import { ProcessStep, SectionCard } from "@/components/crm/DetailSections";
 import FormPageHeader, { CancelButton } from "@/components/crm/FormPageHeader";
 import { AttachmentList } from "@/features/attachments/AttachmentList";
+import { hasPermission } from "@/features/auth/utils/permissions";
 import {
   cancelRequisitionApi,
   decideRequisitionApi,
@@ -222,8 +223,15 @@ export default function RequisitionDetailPage() {
         badge=""
         after={
           <>
+            {/* "New" is procurement's word; the requester and manager see it as approved. */}
             <StagePill
-              stage={pr.status === "RETURNED" ? "REJECTED" : pr.stage === "APPROVED" && pr.allocated_at && !pr.purchase_number ? "ALLOTMENT" : pr.stage}
+              stage={
+                pr.stage === "APPROVED" && pr.allocated_at && !pr.purchase_number
+                  ? "ALLOTMENT"
+                  : pr.stage === "NEW" && !pr.is_procurement && !hasPermission("procurement.read")
+                    ? "APPROVED"
+                    : pr.stage
+              }
             />
             {pr.priority === "HIGH" || pr.priority === "URGENT" ? (
               <span className="rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-600 dark:bg-rose-950/30">High</span>
@@ -287,6 +295,7 @@ export default function RequisitionDetailPage() {
             <ApprovalBanner
               state="PENDING"
               heading={pr.can_decide ? undefined : "Waiting for approval"}
+              reason={pr.can_decide ? `${pr.pr_number} needs to be approved before the items can be procured.` : undefined}
               steps={approvals.filter((a) => a.round === pr.approval_round)}
               requestedBy={pr.requester_name}
               requestedAt={pr.submitted_at}
@@ -319,7 +328,6 @@ export default function RequisitionDetailPage() {
                 ["Location", pr.requester_location],
                 ["Department", pr.department_name],
                 ["Company Cost", pr.company_name],
-                ["Cost Center", pr.cost_center_code],
               ]}
             />
           </SectionCard>
