@@ -140,6 +140,13 @@ const PAGE_ACTIONS: Record<string, { key: string; title: string }[]> = {
   "vendor.read": [
     { key: "vendor.manage", title: "Add & Edit Vendors" },
     { key: "vendor.approve", title: "Verify, Approve or Block Vendors" },
+    { key: "vendor.bulk_upload", title: "Bulk Upload from Excel (Add From Excel)" },
+    { key: "vendor.export", title: "Export Data (download all to Excel)" },
+  ],
+  /* The Projects master has its own ticks, apart from the other
+     procurement masters, which share procurement_masters.manage. */
+  "project.read": [
+    { key: "project.manage", title: "Add, Edit & Delete Projects" },
   ],
   "purchase_order.read": [
     { key: "purchase_order.manage", title: "Create & Move Purchase Orders" },

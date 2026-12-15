@@ -104,6 +104,14 @@ export function PurchasePill({ pr }: { pr: { purchase_stage?: string | null; pur
   return <StagePill stage={rejected ? "REJECTED" : pr.purchase_stage || ""} />;
 }
 
+/** The same standing as plain text, for a file. */
+export const purchaseStandingText = (pr: { purchase_stage?: string | null; purchase_status?: string | null }) => {
+  if (pr.purchase_stage === "PENDING") return "Approval Pending";
+  const rejected = pr.purchase_stage === "DRAFT" && pr.purchase_status === "RETURNED";
+  const stage = rejected ? "REJECTED" : pr.purchase_stage || "";
+  return (STAGES[stage] || { label: humanize(stage) }).label;
+};
+
 /** Where a PO instalment stands: procurement submit it, accounts approve
     it (or return it) and then mark it paid. */
 const PAYMENT_STATUS: Record<string, { label: string; tone: PillTone }> = {

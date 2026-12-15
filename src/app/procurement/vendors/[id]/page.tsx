@@ -41,6 +41,8 @@ const ACCOUNT_TYPE_LABELS: Record<string, string> = {
   OD: "OD (Overdraft)",
 };
 
+const FIELDS = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
+
 const BUTTON = "flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition disabled:opacity-50";
 
 /** Which moves make sense from each status. The server enforces its own rules. */
@@ -86,6 +88,11 @@ export default function VendorDetailPage() {
     load();
   }, [load]);
 
+  /* "Edit" in the vendor list opens the form straight away. */
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("edit") === "1" && hasPermission("vendor.manage")) setEditing(true);
+  }, []);
+
   const act = async (remarks: string) => {
     if (!vendor || !action) return;
     setBusy(true);
@@ -103,7 +110,18 @@ export default function VendorDetailPage() {
 
   if (error) return <ErrorState text={error} onRetry={load} />;
   if (!vendor) return <Loading text="Loading vendor..." />;
-  if (editing) return <VendorForm existing={vendor} />;
+  if (editing) {
+    return (
+      <VendorForm
+        existing={vendor}
+        onClose={(saved) => {
+          setEditing(false);
+          window.history.replaceState(null, "", `/procurement/vendors/${vendor.id}`);
+          if (saved) load();
+        }}
+      />
+    );
+  }
 
   const moves = (MOVES[vendor.status] || []).filter(
     (a) => hasPermission(`vendor.${ACTION[a].needs}`) && !(a === "VERIFY" && vendor.documents_verified),
@@ -156,39 +174,77 @@ export default function VendorDetailPage() {
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
-          <Panel title="Vendor">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Type">{vendor.vendor_type}</Field>
-              <Field label="Contact Person">{vendor.contact_person}{vendor.designation ? ` (${vendor.designation})` : ""}</Field>
-              <Field label="Mobile">{vendor.mobile}</Field>
-              <Field label="Email">{vendor.email}</Field>
-              <div className="sm:col-span-2">
-                <Field label="Address">{[vendor.address, vendor.city, vendor.state, vendor.pin_code].filter(Boolean).join(", ")}</Field>
-              </div>
-              <Field label="GSTIN">{vendor.gstin}</Field>
-              <Field label="PAN">{vendor.pan}</Field>
-              <Field label="Payment Terms">{vendor.payment_terms}{vendor.credit_days != null ? ` · ${vendor.credit_days} days credit` : ""}</Field>
-              <Field label="Lead Time">{vendor.lead_time_days != null ? `${vendor.lead_time_days} days` : null}</Field>
-              <Field label="Freight Terms">{vendor.freight_terms}</Field>
-              <Field label="Warranty">{vendor.warranty_terms}</Field>
-              <Field label="Categories">{vendor.product_categories.join(", ")}</Field>
+          {/* The same sections, in the same order, as the form. */}
+          <Panel title="Vendor Details">
+            <div className={FIELDS}>
+              <Field label="Vendor Type">{vendor.vendor_type === "Other" ? vendor.vendor_type_other || "Others" : vendor.vendor_type}</Field>
+              <Field label="Constitution">{vendor.constitution}</Field>
+              <Field label="Trade Name">{vendor.trade_name}</Field>
+              <Field label="Organization Website">{vendor.website}</Field>
+              <Field label="Year of establishment">{vendor.established_on ? day(vendor.established_on) : null}</Field>
+              <Field label="Product Category">{vendor.product_categories.join(", ")}</Field>
               <Field label="Brands">{vendor.brands.join(", ")}</Field>
-              {vendor.remarks && <div className="sm:col-span-2 lg:col-span-4"><Field label="Remarks">{vendor.remarks}</Field></div>}
+              <Field label="Registration">{vendor.registration_type}</Field>
+              <Field label="Registration Number">{vendor.registration_no}</Field>
+              <Field label="COI Number">{vendor.coi_number}</Field>
             </div>
           </Panel>
 
-          <Panel title="Bank Details">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label="Account Holder Name">{vendor.account_holder}</Field>
-              <Field label="Bank Name">{vendor.bank_name}</Field>
-              <Field label="Branch">{vendor.branch}</Field>
-              <Field label="Account Number">{vendor.account_number}</Field>
-              <div className="sm:col-span-2 lg:col-span-4">
-                <Field label="Bank Address">{vendor.bank_address}</Field>
+          <Panel title="Address Information">
+            <div className={FIELDS}>
+              <div className="sm:col-span-2">
+                <Field label="Street Address">{vendor.address}</Field>
               </div>
+              <Field label="State / Province">{vendor.state}</Field>
+              <Field label="City">{vendor.city}</Field>
+              <Field label="Country">{vendor.country}</Field>
+              <Field label="PIN / ZIP Code">{vendor.pin_code}</Field>
+            </div>
+          </Panel>
+
+          <Panel title="Primary Contact">
+            <div className={FIELDS}>
+              <Field label="Full Name">{vendor.contact_person}</Field>
+              <Field label="Designation">{vendor.designation}</Field>
+              <Field label="Mobile Number">{vendor.mobile}</Field>
+              <Field label="Email Address">{vendor.email}</Field>
+            </div>
+          </Panel>
+
+          <Panel title="Tax Details">
+            <div className={FIELDS}>
+              <Field label="GSTIN">{vendor.gstin}</Field>
+              <Field label="PAN">{vendor.pan}</Field>
+            </div>
+          </Panel>
+
+          <Panel title="Banking Details">
+            <div className={FIELDS}>
+              <Field label="Beneficiary Account Name">{vendor.account_holder}</Field>
+              <Field label="Bank Name">{vendor.bank_name}</Field>
+              <Field label="Branch Name">{vendor.branch}</Field>
+              <Field label="Account Number">{vendor.account_number}</Field>
               <Field label="Account Type">{ACCOUNT_TYPE_LABELS[vendor.account_type || ""] || vendor.account_type}</Field>
               <Field label="IFSC Code">{vendor.ifsc}</Field>
               <Field label="MICR Code">{vendor.micr}</Field>
+              <Field label="PIN / ZIP Code">{vendor.bank_pin}</Field>
+              <div className="sm:col-span-2 lg:col-span-4">
+                <Field label="Bank Address">{vendor.bank_address}</Field>
+              </div>
+              <Field label="Cancelled Cheque">{vendor.cheque_number}</Field>
+              <div className="sm:col-span-2 lg:col-span-3">
+                <Field label="Payment Terms">{vendor.payment_terms}{vendor.credit_days != null ? ` · ${vendor.credit_days} days credit` : ""}</Field>
+              </div>
+            </div>
+          </Panel>
+
+          <Panel title="Commercial Terms">
+            <div className={FIELDS}>
+              <Field label="Delivery Lead Time">{vendor.lead_time_days != null ? `${vendor.lead_time_days} days` : null}</Field>
+              <Field label="Freight Terms">{vendor.freight_terms}</Field>
+              <div className="sm:col-span-2">
+                <Field label="Warranty Terms">{vendor.warranty_terms}</Field>
+              </div>
             </div>
           </Panel>
 
@@ -265,9 +321,9 @@ export default function VendorDetailPage() {
               <Field label="Usable for quotations and POs">{vendor.usable ? "Yes" : "No — approve or activate first"}</Field>
             </div>
           </Panel>
-          <Panel title="Documents">
+          <Panel title="Attached Documents">
             <div className="space-y-3">
-              {([["gst", "GST Certificate"], ["pan", "PAN Card"], ["bank", "Bank Proof"], ["msme", "MSME Certificate"]] as const).map(([key, label]) => (
+              {([["gst", "GST Certificate"], ["pan", "PAN Card"], ["bank", "Cancelled Cheque"], ["msme", "MSME Certificate"]] as const).map(([key, label]) => (
                 <div key={key}>
                   <p className="mb-1 text-[11px] text-[#777777]">{label}</p>
                   <AttachmentList files={[docs[key]].filter((f): f is NonNullable<typeof f> => Boolean(f))} empty="Not uploaded." />
@@ -279,6 +335,7 @@ export default function VendorDetailPage() {
                   <AttachmentList files={docs.other || []} />
                 </div>
               )}
+              {vendor.remarks && <Field label="Remarks">{vendor.remarks}</Field>}
             </div>
           </Panel>
           <ActivityHistory rows={vendor.activity} />

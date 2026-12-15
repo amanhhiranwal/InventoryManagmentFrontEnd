@@ -29,6 +29,13 @@ export const DIAL_CODES = [
   { code: "+62", flag: "🇮🇩" },
 ];
 
+/** A stored mobile as its country code and number: "+44 7700900123" as kept
+    for another country, or an Indian number as it was typed. */
+export function splitMobile(stored?: string | null): { dial: string; number: string } {
+  const found = /^(\+\d{1,4})[ -]+([\d -]+)$/.exec(stored || "");
+  return found ? { dial: found[1], number: found[2] } : { dial: "+91", number: stored || "" };
+}
+
 const REGIONS: Record<string, string[]> = {
   "United States": [
     "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado",

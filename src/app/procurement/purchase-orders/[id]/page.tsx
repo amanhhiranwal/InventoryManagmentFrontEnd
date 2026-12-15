@@ -399,6 +399,9 @@ export default function PurchaseOrderDetailPage() {
                   cell: (i) => (
                     <>
                       <span className="font-medium">{i.product_name}</span>
+                      {i.requisition_item_id == null && (
+                        <span className="ml-2 inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Not on the PR</span>
+                      )}
                       {(i.sku || i.hsn) && <span className={SUB}>{[i.sku, i.hsn && `HSN ${i.hsn}`].filter(Boolean).join(", ")}</span>}
                     </>
                   ),

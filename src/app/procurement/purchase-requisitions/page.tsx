@@ -10,8 +10,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FiMoreVertical, FiPlus } from "react-icons/fi";
+import { FiDownload, FiMoreVertical, FiPlus } from "react-icons/fi";
 
+import ListActionsMenu, { DropdownButton, exportRows, type ExportColumn } from "@/components/crm/ListActions";
 import { ListPage, ListPageHeader, PrimaryAction, StatGrid, TableCard } from "@/components/crm/ListPageShell";
 import { percentChange } from "@/components/crm/kpiChange";
 import Pagination from "@/components/crm/Pagination";
@@ -30,7 +31,7 @@ import {
 } from "@/features/procurement/api/procurement.api";
 import DataList, { type Column } from "@/features/procurement/components/DataList";
 import { AssignedCell, FilterToolbar, NO_FILTERS, RequestorCell } from "@/features/procurement/components/ListParts";
-import { Empty, ErrorState, Loading, PurchasePill, RemarksPrompt, day, money } from "@/features/procurement/components/shared";
+import { Empty, ErrorState, Loading, PurchasePill, RemarksPrompt, day, money, purchaseStandingText } from "@/features/procurement/components/shared";
 import { formatCompactRupees } from "@/lib/money";
 import { useShowThenRefresh } from "@/lib/requestMemory";
 import { useUIStore } from "@/lib/store/ui.store";
@@ -44,6 +45,20 @@ const TABS = [
   { value: "APPROVED", label: "Approved", count: "APPROVED" },
   { value: "COMPLETED", label: "Completed", count: "COMPLETED" },
 ] as const;
+
+/** What Export Data writes: the list's columns, with the requestor in full. */
+const EXPORT_COLUMNS: ExportColumn<Requisition>[] = [
+  { header: "PR Number", value: (row) => row.purchase_number },
+  { header: "Pre-Requisition", value: (row) => (row.direct ? "" : row.pr_number) },
+  { header: "Requestor", value: (row) => row.requester_name },
+  { header: "Requestor Email", value: (row) => row.requester_email },
+  { header: "Location", value: (row) => row.requester_location },
+  { header: "Purpose", value: (row) => row.purchase_type_label },
+  { header: "Order Value", value: (row) => row.estimated_total },
+  { header: "Assigned To", value: (row) => row.waiting_on?.approver_label || row.assigned_name },
+  { header: "PR Date", value: (row) => day(row.purchase_raised_at) },
+  { header: "Status", value: (row) => purchaseStandingText(row) },
+];
 
 const MENU_ITEM = "block w-full rounded-lg px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-[#0b2034]";
 
@@ -64,6 +79,7 @@ export default function PurchaseRequisitionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState<number | null>(null);
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const anchors = useRef<Record<number, HTMLButtonElement | null>>({});
   const [cancelling, setCancelling] = useState<Requisition | null>(null);
   const [busy, setBusy] = useState(false);
@@ -87,24 +103,31 @@ export default function PurchaseRequisitionsPage() {
 
   const showThenRefresh = useShowThenRefresh();
 
+  /* What the list is narrowed by, for the page on screen and for Export Data. */
+  const paramsFor = useCallback(
+    (at: number, size: number) => ({
+      stage: tab || undefined,
+      search: query || undefined,
+      priority: filters.priority || undefined,
+      purchase_type: filters.purchase_type || undefined,
+      page: at,
+      size,
+    }),
+    [tab, query, filters],
+  );
+
   const load = useCallback(async () => {
     const request = ++latest.current;
     setLoading(true);
     setError(null);
     try {
-      const params = {
-        stage: tab || undefined,
-        search: query || undefined,
-        priority: filters.priority || undefined,
-        purchase_type: filters.purchase_type || undefined,
-        page,
-        size: PAGE_SIZE,
-      };
+      const params = paramsFor(page, PAGE_SIZE);
       await showThenRefresh(
         ["purchase-requisitions", params],
         () => getPurchaseRequisitionsApi(params),
         (answer) => {
           setList(answer);
+          setSelected(new Set());
           setLoading(false);
         },
       );
@@ -114,7 +137,7 @@ export default function PurchaseRequisitionsPage() {
     } finally {
       if (request === latest.current) setLoading(false);
     }
-  }, [tab, query, filters, page, showThenRefresh]);
+  }, [paramsFor, page, showThenRefresh]);
 
   useEffect(() => {
     load().catch(() => {});
@@ -138,6 +161,17 @@ export default function PurchaseRequisitionsPage() {
   const summary = list?.summary;
   const change = summary && (summary.this_month || summary.last_month) ? percentChange(summary.this_month, summary.last_month) : null;
   const rows = list?.data || [];
+  const chosen = rows.filter((row) => selected.has(row.id));
+
+  /* Every requisition the list is narrowed to, not just this page. */
+  const fetchAll = async () => {
+    const everything: Requisition[] = [];
+    for (let at = 1; ; at += 1) {
+      const answer = await getPurchaseRequisitionsApi(paramsFor(at, 100));
+      everything.push(...answer.data);
+      if (!answer.data.length || everything.length >= answer.total) return everything;
+    }
+  };
   const narrowed = Boolean(query || tab || filters.priority || filters.purchase_type);
 
   const columns: Column<Requisition>[] = [
@@ -201,7 +235,33 @@ export default function PurchaseRequisitionsPage() {
 
   return (
     <ListPage>
-      <ListPageHeader title="Purchase Requisition" refreshing={loading} onRefresh={load} />
+      <ListPageHeader
+        title="Purchase Requisition"
+        refreshing={loading}
+        onRefresh={load}
+        actions={
+          /* Export Data takes every requisition the list is narrowed to; ticked rows can be taken alone. */
+          <ListActionsMenu
+            name="Purchase Requisition"
+            columns={EXPORT_COLUMNS}
+            rows={rows}
+            fetchRows={fetchAll}
+            extra={(close) =>
+              chosen.length > 0 ? (
+                <DropdownButton
+                  icon={<FiDownload size={14} />}
+                  onClick={() => {
+                    exportRows("Purchase Requisition selected", EXPORT_COLUMNS, chosen);
+                    close();
+                  }}
+                >
+                  Export {chosen.length} selected
+                </DropdownButton>
+              ) : null
+            }
+          />
+        }
+      />
 
       <StatGrid cols={4}>
         <StatCard label="Total Requisition" value={summary ? summary.total : "—"} change={change?.text} positive={change?.up} />
@@ -253,7 +313,22 @@ export default function PurchaseRequisitionsPage() {
             }
           />
         ) : (
-          <DataList rows={rows} columns={columns} rowKey={(row) => row.id} rowHref={hrefOf} />
+          <DataList
+            rows={rows}
+            columns={columns}
+            rowKey={(row) => row.id}
+            rowHref={hrefOf}
+            selected={selected}
+            onSelect={(row, checked) =>
+              setSelected((current) => {
+                const next = new Set(current);
+                if (checked) next.add(row.id);
+                else next.delete(row.id);
+                return next;
+              })
+            }
+            onSelectAll={(checked) => setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())}
+          />
         )}
 
         <Pagination

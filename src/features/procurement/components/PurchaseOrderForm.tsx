@@ -1,28 +1,30 @@
 "use client";
 
 /* Create Purchase Order, laid out as the design. The PR ID is chosen first and
- * brings who asked, where it goes and what to buy; then the vendor and their
- * bank, who to contact there and the payment terms, with the summary and
- * documents beside them. The server works out every figure again and builds
+ * brings who asked, where it goes and what to buy; further products can be
+ * added beside its lines. Then the vendor and their bank, who to contact there
+ * and the payment terms, with the summary and documents beside them. The server works out every figure again and builds
  * the instalments, so approvals, payments and Stock In run as for any PO.
  * Needs purchase_order.manage and procurement.manage; the server checks. */
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { FiBox, FiFile, FiInfo, FiMapPin, FiPlus, FiTrash2, FiUploadCloud, FiUser, FiUserCheck, FiX } from "react-icons/fi";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FiBox, FiFile, FiInfo, FiMapPin, FiPlus, FiTrash2, FiUser, FiUserCheck, FiX } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { ATTACHMENT_ACCEPT, uploadAttachments, type StoredAttachment } from "@/features/attachments/attachments.api";
+import { uploadAttachments, type StoredAttachment } from "@/features/attachments/attachments.api";
+import Dropzone from "@/features/attachments/Dropzone";
 import { toDateInput } from "@/lib/datetime";
 import { digits, emailError, mobileError } from "@/lib/fieldChecks";
-import { DIAL_CODES } from "@/lib/regions";
+import { DIAL_CODES, splitMobile } from "@/lib/regions";
 import { useUIStore } from "@/lib/store/ui.store";
 
 import {
   createDirectPurchaseOrderApi,
   getProcurementMetaApi,
+  getPurchaseOrderCatalogueApi,
   getPurchaseOrderFormMetaApi,
   getPurchaseOrderRequisitionPrefillApi,
   getPurchaseOrderRequisitionsApi,
@@ -30,6 +32,7 @@ import {
   getVendorApi,
   purchaseOrderActionApi,
   vendorOptionsApi,
+  type CatalogueItem,
   type ProcurementMeta,
   type PurchaseOrderFormMeta,
   type QuotedLine,
@@ -69,11 +72,16 @@ const PICKER =
   "h-11 rounded-lg border border-[#d1d1d1] bg-white px-4 text-[13px] text-[#141414] focus:border-[#233353] dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
 const NO_CONTACT = { name: "", designation: "", dial: "+91", mobile: "", email: "" };
 
-/** A line of the chosen purchase requisition, as it goes on the order. */
+/** A line on the order: one of the chosen requisition's, or a product added here. */
 type Line = {
-  requisition_item_id: number;
-  /** What the requisition still has to order: the most this line may take. */
-  max_quantity: number;
+  key: string;
+  /** Null for a product added beyond the requisition. */
+  requisition_item_id: number | null;
+  /** What the requisition still has to order; an added product has no limit. */
+  max_quantity: number | null;
+  /** An added product's catalogue SKU; empty when its name is typed. */
+  sku: string;
+  typed: boolean;
   product_name: string;
   hsn: string;
   uom: string;
@@ -85,8 +93,11 @@ type Line = {
 };
 
 const lineFrom = (item: RequisitionPrefill["items"][number]): Line => ({
+  key: `pr-${item.id}`,
   requisition_item_id: item.id,
   max_quantity: item.quantity,
+  sku: "",
+  typed: false,
   product_name: item.product_name,
   hsn: item.hsn || "",
   uom: item.uom || "Nos",
@@ -95,6 +106,22 @@ const lineFrom = (item: RequisitionPrefill["items"][number]): Line => ({
   quantity: String(item.quantity),
   unit_rate: item.est_unit_price != null ? String(item.est_unit_price) : "",
   gst_rate: item.tax_percent != null && [0, 5, 12, 18, 28].includes(item.tax_percent) ? String(item.tax_percent) : "18",
+});
+
+const addedLine = (key: string): Line => ({
+  key,
+  requisition_item_id: null,
+  max_quantity: null,
+  sku: "",
+  typed: false,
+  product_name: "",
+  hsn: "",
+  uom: "Nos",
+  specification: "",
+  category: "",
+  quantity: "1",
+  unit_rate: "",
+  gst_rate: "18",
 });
 
 /** As the server works it out: qty x rate, then GST. A line held to a
@@ -137,14 +164,16 @@ export default function PurchaseOrderForm() {
     purpose: "",
   });
   const [lines, setLines] = useState<Line[]>([]);
-  const [adding, setAdding] = useState(false);
+  const [catalogue, setCatalogue] = useState<CatalogueItem[]>([]);
+  const [catalogueError, setCatalogueError] = useState<string | null>(null);
+  const added = useRef(0);
+  const asked = useRef(0);
   const [terms, setTerms] = useState<TermsValue>(EMPTY_TERMS);
   const [billTo, setBillTo] = useState("");
   const [delivery, setDelivery] = useState<Delivery>(() => deliveryOf(null));
   const [contact, setContact] = useState(NO_CONTACT);
   const [files, setFiles] = useState<StoredAttachment[]>([]);
   const [uploading, setUploading] = useState(0);
-  const fileBox = useRef<HTMLInputElement>(null);
   const [conditions, setConditions] = useState({ delivery_terms: "", freight_terms: "", warranty_terms: "", terms: "", remarks: "" });
   const [saving, setSaving] = useState(false);
 
@@ -195,7 +224,8 @@ export default function PurchaseOrderForm() {
         if (!live) return;
         setVendor(v);
         /* The contact is the vendor's: a new vendor brings theirs. */
-        setContact({ name: v.contact_person || "", designation: v.designation || "", dial: "+91", mobile: v.mobile || "", email: v.email || "" });
+        const mobile = splitMobile(v.mobile);
+        setContact({ name: v.contact_person || "", designation: v.designation || "", dial: mobile.dial, mobile: mobile.number, email: v.email || "" });
         // The vendor's usual payment terms, when none are chosen yet.
         if (v.payment_term_type) {
           setTerms((t) =>
@@ -227,7 +257,8 @@ export default function PurchaseOrderForm() {
      prices, as on the desk's comparison; an expired one is only a start. */
   const quote = prefill?.quotations.find((q) => String(q.vendor_id) === header.vendor_id) ?? null;
   const heldTo = quote && !quote.expired ? quote : null;
-  const quotedLine = (line: Line) => (heldTo ? heldTo.lines[String(line.requisition_item_id)] ?? null : null);
+  const quotedLine = (line: Line) =>
+    heldTo && line.requisition_item_id !== null ? heldTo.lines[String(line.requisition_item_id)] ?? null : null;
 
   /* The PR ID fills the form. */
   const chooseRequisition = (id: string) => {
@@ -236,7 +267,7 @@ export default function PurchaseOrderForm() {
     getPurchaseOrderRequisitionPrefillApi(id)
       .then((pr) => {
         setPrefill(pr);
-        setAdding(false);
+        setCatalogue([]);
         setHeader((h) => ({
           ...h,
           company_id: pr.company_id || "",
@@ -275,24 +306,31 @@ export default function PurchaseOrderForm() {
       }),
     );
   };
-  const setLine = (id: number, patch: Partial<Line>) =>
-    setLines((current) => current.map((line) => (line.requisition_item_id === id ? { ...line, ...patch } : line)));
+  const setLine = (key: string, patch: Partial<Line>) =>
+    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
-  const attach = async (chosen: FileList | null) => {
-    const list = Array.from(chosen || []);
-    if (!list.length) return;
+  /* The picker asks as it is typed in; an answer overtaken by a later
+     question is dropped. */
+  const searchCatalogue = (term: string) => {
+    const request = ++asked.current;
+    setCatalogueError(null);
+    getPurchaseOrderCatalogueApi(header.company_id, term)
+      .then((rows) => request === asked.current && setCatalogue(rows))
+      .catch(() => request === asked.current && setCatalogueError("Could not load this company's products. Type the name instead, or try again."));
+  };
+  const chooseProduct = (key: string, sku: string) => {
+    const product = catalogue.find((p) => p.sku === sku);
+    if (product) setLine(key, { sku, product_name: product.name || sku, hsn: product.hsn || "", uom: product.unit || "Nos" });
+  };
+
+  const attach = async (list: File[]) => {
     setUploading(list.length);
     try {
       const stored = await uploadAttachments(list, (file, why) => addToast(`${file.name}: ${why}`, "error"));
       setFiles((current) => [...current, ...stored]);
     } finally {
       setUploading(0);
-      if (fileBox.current) fileBox.current.value = "";
     }
-  };
-  const drop = (event: DragEvent) => {
-    event.preventDefault();
-    attach(event.dataTransfer.files);
   };
 
   // A handful of lines: worked out on each render, nothing to cache.
@@ -328,12 +366,13 @@ export default function PurchaseOrderForm() {
     }
     const badEmail = emailError(contact.email, { required: true });
     if (badEmail) return badEmail;
-    if (!lines.length) return "Add at least one product.";
+    if (!lines.some((l) => l.requisition_item_id !== null)) return "Keep at least one line of the PR on the order.";
+    if (lines.some((l) => !l.product_name.trim())) return "Choose or type a product on every added line, or remove the line.";
     const empty = lines.find((l) => !(Number(l.quantity) > 0));
     if (empty) return `${empty.product_name}: enter the quantity.`;
-    const over = lines.find((l) => Number(l.quantity) > l.max_quantity);
+    const over = lines.find((l) => l.max_quantity !== null && Number(l.quantity) > l.max_quantity);
     if (over) return `${over.product_name}: the requisition asks for ${over.max_quantity} ${over.uom}.`;
-    const unquoted = heldTo ? lines.find((l) => !quotedLine(l)) : undefined;
+    const unquoted = heldTo ? lines.find((l) => l.requisition_item_id !== null && !quotedLine(l)) : undefined;
     if (unquoted) return `${heldTo?.vendor_name} did not quote for ${unquoted.product_name}. Remove it, or choose another vendor.`;
     const unpriced = lines.find((l) => l.unit_rate === "" || Number(l.unit_rate) < 0);
     if (unpriced) return `${unpriced.product_name}: enter the price.`;
@@ -373,6 +412,7 @@ export default function PurchaseOrderForm() {
         remarks: conditions.remarks,
         items: lines.map((l) => ({
           requisition_item_id: l.requisition_item_id,
+          ...(l.requisition_item_id === null && { sku: l.sku || null, description: l.specification || null }),
           product_name: l.product_name,
           hsn: l.hsn || null,
           uom: l.uom,
@@ -409,7 +449,8 @@ export default function PurchaseOrderForm() {
   const rates = [...new Set(lines.map((l) => String(quotedLine(l)?.gst_rate ?? l.gst_rate)))];
   const shown = (value: number) => (lines.length ? money(value) : "-");
   const setContactField = (key: keyof typeof contact, value: string) => setContact((c) => ({ ...c, [key]: value }));
-  /* "Add Product" brings back a line of the PR that was taken off. */
+  const addedCount = lines.filter((l) => l.requisition_item_id === null).length;
+  /* Lines of the PR taken off the order, to put back. */
   const removed = prefill?.items.filter((item) => !lines.some((l) => l.requisition_item_id === item.id)) ?? [];
   const requiredFromPr = Boolean(prefill?.required_by && prefill.required_by >= today);
   /* A purchase order is raised on a purchase requisition. */
@@ -519,7 +560,7 @@ export default function PurchaseOrderForm() {
               <InfoRow label="GST" value={vendor?.gstin} />
               <InfoRow label="PAN" value={vendor?.pan} />
               <InfoRow label="COI Number" value={vendor?.coi_number} />
-              <InfoRow label="Registration" value={vendor?.registration_no} />
+              <InfoRow label="Registration" value={[vendor?.registration_type, vendor?.registration_no].filter(Boolean).join(", ")} />
               <InfoRow label="Contact Person" value={vendor?.contact_person} />
               <InfoRow label="Designation" value={vendor?.designation} />
               <InfoRow label="Phone" value={vendor?.mobile} />
@@ -565,39 +606,18 @@ export default function PurchaseOrderForm() {
             icon={<FiBox />}
             title="Products & Order Items"
             action={
-              <div className="relative">
-                <button
-                  type="button"
-                  aria-expanded={adding}
-                  disabled={!removed.length}
-                  title={removed.length ? undefined : prefill ? "Every line of the PR is already here" : "Choose the PR ID first"}
-                  onClick={() => {
-                    if (removed.length === 1) return setLines((c) => [...c, lineFrom(removed[0])]);
-                    setAdding((open) => !open);
-                  }}
-                  className="flex items-center gap-1.5 rounded-lg bg-[#243454] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#18243a] disabled:opacity-50"
-                >
-                  <FiPlus size={12} /> Add Product
-                </button>
-                {adding && removed.length > 1 && (
-                  <ul className="absolute right-0 top-full z-20 mt-1 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-[#17304a] dark:bg-[#071929]">
-                    {removed.map((item) => (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          className="block w-full truncate px-3 py-2 text-left text-[12px] hover:bg-slate-50 dark:hover:bg-[#0b2034]"
-                          onClick={() => {
-                            setLines((c) => [...c, lineFrom(item)]);
-                            setAdding(false);
-                          }}
-                        >
-                          {item.product_name}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+              <button
+                type="button"
+                disabled={!prefill}
+                title={prefill ? undefined : "Choose the PR ID first"}
+                onClick={() => {
+                  const key = `added-${++added.current}`;
+                  setLines((c) => [...c, addedLine(key)]);
+                }}
+                className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#243454] px-3 py-2 text-[12px] font-medium text-white hover:bg-[#18243a] disabled:opacity-50"
+              >
+                <FiPlus size={12} /> Add Product
+              </button>
             }
           >
             {quote && (
@@ -614,37 +634,84 @@ export default function PurchaseOrderForm() {
                 ))}
               </div>
               {!lines.length && (
-                <p className="px-3 py-5 text-center text-[12px] text-slate-400">{prefill ? "Every line has been taken off. Add Product brings them back." : "Choose the PR ID to bring in its items."}</p>
+                <p className="px-3 py-5 text-center text-[12px] text-slate-400">{prefill ? "Every line has been taken off the order." : "Choose the PR ID to bring in its items."}</p>
               )}
               <ol className="max-xl:divide-y max-xl:divide-[#f3f3f3] xl:py-1.5 dark:max-xl:divide-[#17304a]">
                 {lines.map((line, index) => {
                   const n = index + 1;
-                  const id = line.requisition_item_id;
-                  const name = line.product_name;
+                  const { key } = line;
+                  const fromPr = line.requisition_item_id !== null;
+                  const name = line.product_name || `product ${n}`;
                   const quoted = quotedLine(line);
-                  const fixed = Boolean(heldTo);
+                  /* A quotation fixes the PR's lines, never one added here. */
+                  const fixed = Boolean(heldTo) && fromPr;
                   const cell = "col-span-2 min-w-0 xl:col-span-1 xl:px-2.5";
                   const label = "mb-1 block text-[11px] text-[#777777] xl:sr-only";
                   const text = "block text-[12px] text-[#141414] [overflow-wrap:anywhere] dark:text-slate-200";
                   return (
-                    <li key={id} className={`grid grid-cols-2 items-center gap-2 px-3 py-3 xl:gap-0 xl:px-0 xl:py-2 ${LINE_GRID}`}>
+                    <li key={key} className={`grid grid-cols-2 items-center gap-2 px-3 py-3 xl:gap-0 xl:px-0 xl:py-2 ${LINE_GRID}`}>
                       <span className="col-span-2 text-[12px] text-[#141414] xl:col-span-1 xl:text-center dark:text-white">
                         <span className="xl:hidden">Item </span>{n}
                       </span>
                       <div className={cell}>
                         <span className={label}>Product</span>
-                        <span className={text}>{name}</span>
+                        {fromPr ? (
+                          <span className={text}>{name}</span>
+                        ) : (
+                          <>
+                            {line.typed ? (
+                              <input
+                                aria-label={`Name of product ${n}`}
+                                className={LINE_BOX}
+                                maxLength={300}
+                                placeholder="Product name"
+                                value={line.product_name}
+                                onChange={(e) => setLine(key, { product_name: e.target.value })}
+                              />
+                            ) : (
+                              <SearchableSelect
+                                value={line.sku}
+                                onChange={(sku) => chooseProduct(key, sku)}
+                                onSearch={searchCatalogue}
+                                placeholder="Select product"
+                                emptyLabel="No product by that name or SKU."
+                                buttonClassName={LINE_BOX}
+                                options={[
+                                  /* The one chosen stays listed, whatever was searched since. */
+                                  ...(line.sku && !catalogue.some((p) => p.sku === line.sku) ? [{ id: line.sku, name: line.product_name, hint: line.sku }] : []),
+                                  ...catalogue.map((p) => ({ id: p.sku, name: p.name || p.sku, hint: p.sku })),
+                                ]}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              className="mt-1 text-left text-[11px] font-medium text-[#233353] hover:underline dark:text-sky-300"
+                              onClick={() => setLine(key, { typed: !line.typed, sku: "", product_name: "", hsn: "", uom: "Nos" })}
+                            >
+                              {line.typed ? "Pick from the catalogue" : "Not in the catalogue?"}
+                            </button>
+                            {!line.typed && catalogueError && <span role="alert" className="mt-1 block text-[11px] text-rose-600">{catalogueError}</span>}
+                          </>
+                        )}
                         {fixed && !quoted && (
                           <span role="alert" className="mt-1 block text-[11px] text-rose-600">{heldTo?.vendor_name} did not quote for this. Remove it, or choose another vendor.</span>
                         )}
                       </div>
                       <div className={cell}>
                         <span className={label}>Specification</span>
-                        <span className={`${text} whitespace-pre-line`}>{line.specification || "—"}</span>
+                        {fromPr ? (
+                          <span className={`${text} whitespace-pre-line`}>{line.specification || "—"}</span>
+                        ) : (
+                          <input aria-label={`Specification of ${name}`} className={LINE_BOX} maxLength={500} placeholder="Optional" value={line.specification} onChange={(e) => setLine(key, { specification: e.target.value })} />
+                        )}
                       </div>
                       <div className={cell}>
                         <span className={label}>Category</span>
-                        <span className={text}>{line.category || "—"}</span>
+                        {fromPr ? (
+                          <span className={text}>{line.category || "—"}</span>
+                        ) : (
+                          <span className="inline-block rounded-md bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">Not on the PR</span>
+                        )}
                       </div>
                       <div className="col-span-2 flex items-center gap-2 xl:col-span-1 xl:justify-center">
                         <span className="text-[11px] text-[#777777] xl:hidden">Qty</span>
@@ -656,13 +723,13 @@ export default function PurchaseOrderForm() {
                             name={name}
                             value={line.quantity}
                             /* Never more than the PR still has to order. */
-                            onChange={(quantity) => setLine(id, { quantity: Number(quantity) > line.max_quantity ? String(line.max_quantity) : quantity })}
+                            onChange={(quantity) => setLine(key, { quantity: line.max_quantity !== null && Number(quantity) > line.max_quantity ? String(line.max_quantity) : quantity })}
                           />
                         )}
                       </div>
                       <label className="block min-w-0 xl:px-2.5">
                         <span className={label}>Tax<span className="sr-only"> (GST %) of {name}</span></span>
-                        <select className={LINE_BOX} value={quoted ? String(quoted.gst_rate) : line.gst_rate} disabled={fixed} onChange={(e) => setLine(id, { gst_rate: e.target.value })}>
+                        <select className={LINE_BOX} value={quoted ? String(quoted.gst_rate) : line.gst_rate} disabled={fixed} onChange={(e) => setLine(key, { gst_rate: e.target.value })}>
                           {gstRates.map((g) => (
                             <option key={g} value={String(g)}>{g}%</option>
                           ))}
@@ -670,12 +737,12 @@ export default function PurchaseOrderForm() {
                       </label>
                       <label className="block min-w-0 xl:px-2.5">
                         <span className={label}>EST. Price<span className="sr-only"> per unit of {name}</span></span>
-                        <input className={LINE_BOX} type="number" min="0" step="any" inputMode="decimal" placeholder="-" readOnly={fixed} value={quoted ? String(quoted.unit_rate) : fixed ? "" : line.unit_rate} onChange={(e) => setLine(id, { unit_rate: e.target.value })} />
+                        <input className={LINE_BOX} type="number" min="0" step="any" inputMode="decimal" placeholder="-" readOnly={fixed} value={quoted ? String(quoted.unit_rate) : fixed ? "" : line.unit_rate} onChange={(e) => setLine(key, { unit_rate: e.target.value })} />
                       </label>
                       <button
                         type="button"
                         aria-label={`Remove ${name}`}
-                        onClick={() => setLines((c) => c.filter((l) => l.requisition_item_id !== id))}
+                        onClick={() => setLines((c) => c.filter((l) => l.key !== key))}
                         className="col-span-2 justify-self-end rounded-md p-2 text-rose-500 hover:bg-rose-50 xl:col-span-1 xl:justify-self-center dark:hover:bg-rose-950/20"
                       >
                         <FiTrash2 size={14} />
@@ -685,6 +752,28 @@ export default function PurchaseOrderForm() {
                 })}
               </ol>
             </div>
+
+            {removed.length > 0 && (
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-[#777777] dark:text-slate-400">
+                Taken off this order:
+                {removed.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-label={`Put ${item.product_name} back`}
+                    onClick={() => setLines((c) => [...c, lineFrom(item)])}
+                    className="flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[#233353] hover:bg-slate-50 dark:border-[#17304a] dark:text-sky-300 dark:hover:bg-[#0b2034]"
+                  >
+                    <FiPlus size={11} /> {item.product_name}
+                  </button>
+                ))}
+              </p>
+            )}
+            {addedCount > 0 && (
+              <p className="mt-3 text-[12px] text-amber-800 dark:text-amber-300">
+                {addedCount === 1 ? "1 product is" : `${addedCount} products are`} not on the PR. The requisition stays as approved; this order&apos;s approval covers {addedCount === 1 ? "it" : "them"}.
+              </p>
+            )}
 
             <dl className="ml-auto mt-4 max-w-[320px] divide-y divide-[#f3f3f3] text-[13px] dark:divide-[#17304a]">
               {[
@@ -753,8 +842,8 @@ export default function PurchaseOrderForm() {
               totalLabel="Total Amount"
               total={totals.total}
               rows={lines.map((line) => ({
-                key: line.requisition_item_id,
-                name: line.product_name,
+                key: line.key,
+                name: line.product_name || "New product",
                 detail: line.specification,
                 quantity: quotedLine(line)?.quantity ?? line.quantity,
                 amount: figures(line, quotedLine(line)).total,
@@ -781,18 +870,7 @@ export default function PurchaseOrderForm() {
               <h3 className="mb-3 flex items-center gap-2 border-b border-[#f3f3f3] pb-2 text-[14px] font-medium text-[#474747] dark:border-[#17304a] dark:text-white">
                 <FiFile size={15} /> Attached Documents
               </h3>
-              <button
-                type="button"
-                onClick={() => fileBox.current?.click()}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={drop}
-                className="flex w-full flex-col items-center gap-1.5 rounded-lg border border-dashed border-[#c8c8c8] px-3 py-6 text-center text-[#777777] hover:border-[#233353] dark:border-[#17304a] dark:text-slate-400"
-              >
-                <FiUploadCloud size={18} />
-                <span className="text-[12px]">{uploading ? `Uploading ${uploading}...` : "Drop files or click to upload"}</span>
-                <span className="text-[10px]">PDF, DOC, XLS up to 10MB</span>
-              </button>
-              <input ref={fileBox} type="file" multiple accept={ATTACHMENT_ACCEPT} className="hidden" onChange={(event) => attach(event.target.files)} />
+              <Dropzone uploading={uploading} onFiles={attach} />
               {files.length > 0 && (
                 <ul className="mt-3 space-y-2">
                   {files.map((file, i) => (
