@@ -185,13 +185,14 @@ export function DocumentSlot({
   }
 
   if (!file) {
+    /* The input is only hidden from sight, so Tab still reaches it. */
     return (
-      <label className={emptyClassName}>
+      <label className={`${emptyClassName} focus-within:ring-2 focus-within:ring-[#233353] dark:focus-within:ring-sky-400`}>
         <FiUploadCloud />
         Upload Doc
         <input
           type="file"
-          className="hidden"
+          className="sr-only"
           accept={ATTACHMENT_ACCEPT}
           aria-label={`Upload ${label} document`}
           onChange={onFile}

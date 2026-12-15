@@ -551,6 +551,16 @@ export interface Vendor {
   vendor_code: string;
   name: string;
   vendor_type?: string | null;
+  /** What the type is, when it is "Other". */
+  vendor_type_other?: string | null;
+  constitution?: string | null;
+  trade_name?: string | null;
+  established_on?: string | null;
+  /** Registered or Un-registered. */
+  registration_type?: string | null;
+  country?: string | null;
+  cheque_number?: string | null;
+  created_by_name?: string | null;
   contact_person?: string | null;
   designation?: string | null;
   mobile?: string | null;
@@ -627,13 +637,16 @@ export const getVendorsApi = async (params: Record<string, unknown>) =>
 /** The Vendors KPI row, across every vendor (not the page on screen). */
 export interface VendorSummary {
   total: number;
-  usable: number;
-  waiting: number;
-  stopped: number;
-  documents_missing: number;
-  spend: number;
-  buying_from: number;
+  /** Whose documents have been verified. */
+  verified: number;
 }
+/** Add From Excel: the sheet's rows, each checked by the server; the ones it skipped come back with why. */
+export const importVendorsApi = async (vendors: Record<string, string>[]) =>
+  (await api.post("/api/v1/vendors/bulk", { vendors })).data.data as {
+    created: number;
+    total: number;
+    skipped: { row: number; name: string; reason: string }[];
+  };
 export const getVendorApi = async (id: number | string): Promise<Vendor> =>
   (await api.get(`/api/v1/vendors/${id}`)).data.data;
 export const saveVendorApi = async (payload: Record<string, unknown>, id?: number) =>
@@ -791,6 +804,8 @@ export const getComparisonApi = async (id: number | string, quotationIds?: numbe
 // ------------------------------------------------------------------
 export interface PurchaseOrderItem {
   id: number;
+  /** Null for a product added on the order, beyond the requisition. */
+  requisition_item_id?: number | null;
   product_name?: string | null;
   sku?: string | null;
   hsn?: string | null;
@@ -1026,6 +1041,15 @@ export interface PurchaseOrderFormMeta {
 }
 export const getPurchaseOrderFormMetaApi = async (): Promise<PurchaseOrderFormMeta> =>
   (await api.get("/api/v1/purchase-orders/form-meta")).data.data;
+export interface CatalogueItem {
+  sku: string;
+  name: string | null;
+  unit: string | null;
+  hsn: string | null;
+}
+/** A company's products, to add one to an order beyond its requisition. */
+export const getPurchaseOrderCatalogueApi = async (companyId: string, search?: string): Promise<CatalogueItem[]> =>
+  (await api.get("/api/v1/purchase-orders/catalogue", { params: { company_id: companyId, search: search || undefined } })).data.data;
 export const updateVendorBankApi = async (id: number, payload: Record<string, string>): Promise<{ data: Vendor; message: string }> =>
   (await api.patch(`/api/v1/vendors/${id}/bank`, payload)).data;
 /** An approved desk requisition with lines still to order. */

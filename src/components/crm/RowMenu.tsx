@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 /**
@@ -15,6 +15,11 @@ import { createPortal } from "react-dom";
  *
  * It follows the button while the page scrolls and closes on an outside
  * click, Escape, or a scroll of the container it was opened from.
+ *
+ * Put it right after its button. A list draws each row twice, as a table row
+ * and as a phone card, with one of them hidden: only the copy that is on
+ * screen opens. A hidden copy used to draw a second menu in the corner, and
+ * closed the real one on mousedown so no item in it could be clicked.
  */
 export function RowMenu({
   open,
@@ -38,14 +43,29 @@ export function RowMenu({
   align?: "left" | "right";
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const here = useRef<HTMLSpanElement | null>(null);
   const [box, setBox] = useState<{ top: number; left: number } | null>(null);
+  /* Whether this copy is the one on screen, found when it opens. */
+  const [live, setLive] = useState(false);
+
+  /* This copy's button, or null when this copy is in a hidden layout. The
+     caller's ref may hold the other copy's button, so a hidden one gives way
+     to the button beside this menu. */
+  const button = useCallback((): HTMLElement | null => {
+    const own = here.current;
+    if (!own?.parentElement?.getClientRects().length) return null;
+    const given = typeof anchor === "function" ? anchor() : anchor;
+    if (given?.getClientRects().length) return given;
+    return own.previousElementSibling as HTMLElement | null;
+  }, [anchor]);
 
   /* Measured after paint, so the panel's real height decides whether it
      opens downwards or upwards rather than a guess at it. */
   useLayoutEffect(() => {
-    const element = typeof anchor === "function" ? anchor() : anchor;
+    const element = open ? button() : null;
+    setLive(Boolean(element));
 
-    if (!open || !element) {
+    if (!element) {
       setBox(null);
       return;
     }
@@ -82,14 +102,14 @@ export function RowMenu({
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, anchor, width, align]);
+  }, [open, live, button, width, align]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !live) return;
 
     function handleDown(event: MouseEvent) {
       const target = event.target as Node;
-      const element = typeof anchor === "function" ? anchor() : anchor;
+      const element = button();
 
       if (panelRef.current?.contains(target)) return;
       if (element?.contains(target)) return;
@@ -108,11 +128,12 @@ export function RowMenu({
       document.removeEventListener("mousedown", handleDown);
       document.removeEventListener("keydown", handleKey);
     };
-  }, [open, anchor, onClose]);
+  }, [open, live, button, onClose]);
 
-  if (!open || typeof document === "undefined") return null;
+  const marker = <span ref={here} hidden />;
+  if (!open || !live || typeof document === "undefined") return marker;
 
-  return createPortal(
+  const panel = createPortal(
     <div
       ref={panelRef}
       role="menu"
@@ -137,5 +158,12 @@ export function RowMenu({
       {children}
     </div>,
     document.body,
+  );
+
+  return (
+    <>
+      {marker}
+      {panel}
+    </>
   );
 }
