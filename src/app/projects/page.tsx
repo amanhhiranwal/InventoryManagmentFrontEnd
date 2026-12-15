@@ -2,8 +2,9 @@
 
 /**
  * Projects master, under Masters: what a "Project" requisition is charged
- * to, with the budget set aside for it. Changes need
- * procurement_masters.manage, which the server checks; a project in use
+ * to, with the budget set aside for it. Opening it needs project.read and
+ * changes need project.manage (their own ticks on Roles & Access), which the
+ * server checks; a project in use
  * cannot be deleted - switch it off instead.
  */
 
@@ -31,7 +32,7 @@ import { useUIStore } from "@/lib/store/ui.store";
 
 export default function ProjectsPage() {
   const { addToast } = useUIStore();
-  const canManage = hasPermission("procurement_masters.manage");
+  const canManage = hasPermission("project.manage");
 
   const [rows, setRows] = useState<Project[] | null>(null);
   const [error, setError] = useState<string | null>(null);

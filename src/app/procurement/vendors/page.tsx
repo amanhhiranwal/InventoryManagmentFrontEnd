@@ -77,6 +77,9 @@ export default function VendorsPage() {
   const anchors = useRef<Record<number, HTMLButtonElement | null>>({});
   const latest = useRef(0);
   const canManage = hasPermission("vendor.manage");
+  /* Add From Excel and Export Data each have their own tick on Roles & Access. */
+  const canImport = hasPermission("vendor.bulk_upload");
+  const canExport = hasPermission("vendor.export");
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -122,16 +125,6 @@ export default function VendorsPage() {
   const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
   const count = (key: string) => (summary ? counts[key] || 0 : "—");
   const chosen = rows.filter((v) => selected.has(v.id));
-
-  /* Every vendor the list is narrowed to, not just this page. */
-  const fetchAll = async () => {
-    const everything: Vendor[] = [];
-    for (let at = 1; ; at += 1) {
-      const answer = await getVendorsApi({ ...filters, page: at, size: 500 });
-      everything.push(...answer.data);
-      if (!answer.data.length || everything.length >= answer.total) return everything;
-    }
-  };
 
   /* A header pressed once sorts ascending, again descending, a third time
      puts the list back by name. */
@@ -232,24 +225,28 @@ export default function VendorsPage() {
         refreshing={loading}
         onRefresh={load}
         actions={
-          /* Export Data takes every vendor the list is narrowed to; ticked rows can be taken alone. */
+          /* The whole list as Excel needs its own tick on Roles & Access; ticked rows
+             on screen can be taken as a file by the same people. */
           <ListActionsMenu
             name="Vendor"
             columns={EXPORT_COLUMNS}
             rows={rows}
-            fetchRows={fetchAll}
-            extra={(close) =>
-              chosen.length > 0 ? (
-                <DropdownButton
-                  icon={<FiDownload size={14} />}
-                  onClick={() => {
-                    exportRows("Vendor selected", EXPORT_COLUMNS, chosen);
-                    close();
-                  }}
-                >
-                  Export {chosen.length} selected
-                </DropdownButton>
-              ) : null
+            server={{ path: "/api/v1/exports/vendors", permission: "vendor.export" }}
+            extra={
+              canExport
+                ? (close) =>
+                    chosen.length > 0 ? (
+                      <DropdownButton
+                        icon={<FiDownload size={14} />}
+                        onClick={() => {
+                          exportRows("Vendor selected", EXPORT_COLUMNS, chosen);
+                          close();
+                        }}
+                      >
+                        Export {chosen.length} selected
+                      </DropdownButton>
+                    ) : null
+                : undefined
             }
           />
         }
@@ -267,13 +264,17 @@ export default function VendorsPage() {
           placeholder="Search Vendor"
           trailing={
             canManage ? (
-              <PrimaryAction icon={<FiPlus size={14} />} onClick={() => setAdding((open) => !open)}>
+              <PrimaryAction
+                icon={<FiPlus size={14} />}
+                /* With Add From Excel not ticked there is one way to add, so no menu. */
+                onClick={() => (canImport ? setAdding((open) => !open) : router.push("/procurement/vendors/new"))}
+              >
                 Add New Vendor
               </PrimaryAction>
             ) : undefined
           }
         />
-        {adding && (
+        {adding && canImport && (
           <div role="menu" className="absolute right-0 top-[48px] z-50 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-[#17304a] dark:bg-[#071929]">
             <button type="button" role="menuitem" className={ADD_ITEM} onClick={() => router.push("/procurement/vendors/new")}>
               <FiUserPlus size={14} /> Add Single Vendor
@@ -338,7 +339,7 @@ export default function VendorsPage() {
         />
       </TableCard>
 
-      {importing && <VendorImport onClose={() => setImporting(false)} onImported={() => load().catch(() => {})} />}
+      {importing && canImport && <VendorImport onClose={() => setImporting(false)} onImported={() => load().catch(() => {})} />}
     </ListPage>
   );
 }
