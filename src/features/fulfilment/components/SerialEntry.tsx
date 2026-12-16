@@ -2,6 +2,7 @@
 
 /**
  * One box per unit going out, for production to type its serial number.
+ * Warranty and AI add-on lines are not units, so they get no box.
  *
  * Each serial is checked against the shelf as it is typed: on the shelf
  * and in stock, already issued to another order, or not in the catalogue
@@ -40,7 +41,11 @@ export default function SerialEntry({
   order: DeskOrder;
   context: DeskDetailContext;
 }) {
-  const lines = useMemo(() => order.lines || [], [order.lines]);
+  /* Goods only: a warranty or the AI add-on has no serial to type. */
+  const lines = useMemo(
+    () => (order.lines || []).filter((line) => line.needs_serial !== false),
+    [order.lines],
+  );
 
   const slots = useMemo(
     () =>

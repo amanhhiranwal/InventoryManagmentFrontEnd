@@ -24,6 +24,8 @@ export interface DeskLine {
   product: string;
   sku?: string | null;
   quantity: number;
+  /** False for a warranty or the AI add-on, which have no unit to name. */
+  needs_serial?: boolean;
 }
 
 /** One of the three documents logistics upload before dispatch. */
