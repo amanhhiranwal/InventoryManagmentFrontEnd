@@ -5,8 +5,8 @@
  * quotation, its approval by amount, the payment terms and the schedule of
  * instalments, the status workflow and the PDF.
  *
- * A draft's addresses, delivery date, payment terms and remarks can be
- * edited; the lines and prices cannot - they are the quotation's. The
+ * Edit opens a draft on the Create Purchase Order form, filled in; a line
+ * held to a vendor's quotation keeps its price there. The
  * approver whose turn it is approves or rejects here (a rejection sends it
  * back to draft). Each instalment's cheque or transfer details are kept
  * here and marked paid once the PO is approved. Every action is checked
@@ -25,28 +25,19 @@ import {
   downloadPurchaseOrderPdfApi,
   poPdfUnavailable,
   errorDetail,
-  getProcurementMetaApi,
   getPurchaseOrderApi,
   logPurchaseOrderActivityApi,
   paymentActionApi,
   purchaseOrderActionApi,
   updatePaymentApi,
-  updatePurchaseOrderApi,
   type PaymentAction,
   type PaymentInstalment,
-  type ProcurementMeta,
   type PurchaseOrder,
 } from "@/features/procurement/api/procurement.api";
 import { ActivityHistory, ApprovalBanner } from "@/features/procurement/components/ApprovalAndActivity";
 import DataList, { Totals } from "@/features/procurement/components/DataList";
 import { AttachmentList } from "@/features/attachments/AttachmentList";
 import { DetailHeader } from "@/features/procurement/components/DetailParts";
-import PaymentTermsFields, {
-  EMPTY_TERMS,
-  termsPayload,
-  termsProblem,
-  type TermsValue,
-} from "@/features/procurement/components/PaymentTerms";
 import {
   ErrorState,
   Field,
@@ -99,16 +90,12 @@ export default function PurchaseOrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const { addToast } = useUIStore();
   const [po, setPo] = useState<PurchaseOrder | null>(null);
-  const [meta, setMeta] = useState<ProcurementMeta | null>(null);
   const [error, setError] = useState<string | null>(null);
   /* What the person has to say with an action or a decision: the page's own
      Remarks box, not a pop-up. Rejecting and cancelling need it. */
   const [remark, setRemark] = useState("");
   /* The step that has been pressed once and is waiting for the second press. */
   const [confirming, setConfirming] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({ bill_to: "", ship_to: "", expected_delivery: "", terms: "", remarks: "" });
-  const [terms, setTerms] = useState<TermsValue>(EMPTY_TERMS);
   const [instalment, setInstalment] = useState<PaymentInstalment | null>(null);
   const [payment, setPayment] = useState<PaymentDraft | null>(null);
   const [returnReason, setReturnReason] = useState("");
@@ -116,6 +103,8 @@ export default function PurchaseOrderDetailPage() {
   const [printing, setPrinting] = useState(false);
 
   const manage = hasPermission("purchase_order.manage");
+  /* Editing sets prices, so it asks what raising an order does. */
+  const mayEdit = manage && hasPermission("procurement.manage");
   /* Procurement fill in and submit each instalment; accounts approve it
      (or return it) and mark it paid. The server decides; these only pick
      which buttons to show. */
@@ -134,9 +123,6 @@ export default function PurchaseOrderDetailPage() {
 
   useEffect(() => {
     load();
-    /* The payment term labels; the fields fall back to their own list for
-       an approver who cannot read the procurement meta. */
-    if (hasPermission("procurement.read")) getProcurementMetaApi().then(setMeta).catch(() => {});
   }, [load]);
 
   /** Run a call that answers with the PO, and take it. */
@@ -164,7 +150,7 @@ export default function PurchaseOrderDetailPage() {
 
   const act = async (name: string) => {
     if (!po) return;
-    if (name === "SUBMIT" && !po.payment_term_type) return addToast("Set the payment terms first: Edit, then Payment.", "error");
+    if (name === "SUBMIT" && !po.payment_term_type) return addToast("Set the payment terms first: use Edit.", "error");
     const remarks = remark.trim();
     if (ACTION[name]?.required && !remarks) return addToast("Say why in Remarks first.", "error");
     if (ASKS_TWICE.includes(name) && confirming !== name) return setConfirming(name);
@@ -177,43 +163,6 @@ export default function PurchaseOrderDetailPage() {
     const remarks = remark.trim();
     if (kind === "REJECT" && !remarks) return addToast("Say why it is being rejected in Remarks first.", "error");
     if (await run(() => decidePurchaseOrderApi(po.id, kind, remarks || undefined), "Decision recorded.")) setRemark("");
-  };
-
-  const startEdit = () => {
-    if (!po) return;
-    setDraft({
-      bill_to: po.bill_to || "",
-      ship_to: po.ship_to || "",
-      expected_delivery: toDateInput(po.expected_delivery) || "",
-      terms: (po.terms || []).join("\n"),
-      remarks: po.remarks || "",
-    });
-    setTerms({
-      payment_term_type: po.payment_term_type || "",
-      advance_percent: po.advance_percent != null ? String(po.advance_percent) : "50",
-      credit_days: po.credit_days != null ? String(po.credit_days) : "",
-      payment_mode: po.payment_mode || "BANK_TRANSFER",
-    });
-    setEditing(true);
-  };
-
-  const saveEdit = async () => {
-    if (!po) return;
-    if (terms.payment_term_type) {
-      const problem = termsProblem(terms);
-      if (problem) return addToast(problem, "error");
-    }
-    const saved = await run(
-      () =>
-        updatePurchaseOrderApi(po.id, {
-          ...draft,
-          expected_delivery: draft.expected_delivery || null,
-          terms: draft.terms.split("\n").map((t) => t.trim()).filter(Boolean),
-          ...termsPayload(terms),
-        }),
-      "Purchase order saved.",
-    );
-    if (saved) setEditing(false);
   };
 
   const openPayment = (row: PaymentInstalment) => {
@@ -301,10 +250,10 @@ export default function PurchaseOrderDetailPage() {
             >
               <FiDownload size={13} /> {printing ? "Preparing..." : "Download PDF"}
             </button>
-            {manage && po.status === "DRAFT" && (
-              <button type="button" onClick={startEdit} className={OUTLINE}>
+            {mayEdit && po.status === "DRAFT" && (
+              <Link href={`/procurement/purchase-orders/${po.id}/edit`} className={OUTLINE}>
                 <FiEdit2 size={13} /> Edit
-              </button>
+              </Link>
             )}
             {actions.map((a) => (
               <button
@@ -446,7 +395,7 @@ export default function PurchaseOrderDetailPage() {
           >
             {payments.length === 0 ? (
               <p className="text-[13px] text-[#777777]">
-                No payment terms yet.{manage && po.status === "DRAFT" ? " Use Edit to set them; the instalments are laid out from them." : ""}
+                No payment terms yet.{mayEdit && po.status === "DRAFT" ? " Use Edit to set them; the instalments are laid out from them." : ""}
               </p>
             ) : (
               <>
@@ -645,44 +594,6 @@ export default function PurchaseOrderDetailPage() {
           />
         </div>
       </div>
-
-      <Modal isOpen={editing} onClose={() => !busy && setEditing(false)} title={`Edit ${po.po_number}`} size="lg">
-        <div className="space-y-4">
-          <section>
-            <h3 className="mb-2 text-[13px] font-medium text-[#474747] dark:text-white">Payment</h3>
-            <PaymentTermsFields value={terms} onChange={setTerms} meta={meta} total={po.grand_total} idPrefix="edit-terms" />
-          </section>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className={LABEL} htmlFor="po-bill">Bill To</label>
-              <textarea id="po-bill" rows={3} className={INPUT} value={draft.bill_to} onChange={(e) => setDraft((d) => ({ ...d, bill_to: e.target.value }))} />
-            </div>
-            <div>
-              <label className={LABEL} htmlFor="po-ship">Ship To</label>
-              <textarea id="po-ship" rows={3} className={INPUT} value={draft.ship_to} onChange={(e) => setDraft((d) => ({ ...d, ship_to: e.target.value }))} />
-            </div>
-          </div>
-          <div>
-            <label className={LABEL} htmlFor="po-expected">Expected Delivery</label>
-            <input id="po-expected" type="date" className={INPUT} value={draft.expected_delivery} onChange={(e) => setDraft((d) => ({ ...d, expected_delivery: e.target.value }))} />
-            <p className="mt-1 text-[11px] text-[#999999]">Delivery and credit-day instalments fall due from this date.</p>
-          </div>
-          <div>
-            <label className={LABEL} htmlFor="po-terms">Terms and conditions (one per line)</label>
-            <textarea id="po-terms" rows={5} className={INPUT} value={draft.terms} onChange={(e) => setDraft((d) => ({ ...d, terms: e.target.value }))} />
-          </div>
-          <div>
-            <label className={LABEL} htmlFor="po-remarks">Remarks</label>
-            <textarea id="po-remarks" rows={2} className={INPUT} value={draft.remarks} onChange={(e) => setDraft((d) => ({ ...d, remarks: e.target.value }))} />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-slate-200 px-3.5 py-2 text-[13px] dark:border-[#17304a]">Cancel</button>
-            <button type="button" disabled={busy} onClick={saveEdit} className="rounded-lg bg-[#243454] px-3.5 py-2 text-[13px] font-medium text-white disabled:opacity-50">
-              {busy ? "Saving..." : "Save"}
-            </button>
-          </div>
-        </div>
-      </Modal>
 
       <Modal
         isOpen={instalment !== null && payment !== null}

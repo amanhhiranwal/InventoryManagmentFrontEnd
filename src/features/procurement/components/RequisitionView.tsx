@@ -169,7 +169,7 @@ export function RequisitionLines({
   }
   if (priced) {
     columns.push(
-      { header: "Est. Price", align: "right", nowrap: true, cell: (item) => (item.est_unit_price != null ? money(Number(item.est_unit_price)) : "—") },
+      { header: "Est. Unit Price", align: "right", nowrap: true, cell: (item) => (item.est_unit_price != null ? money(Number(item.est_unit_price)) : "—") },
       { header: "Total", align: "right", nowrap: true, cell: (item) => <span className="font-medium">{money(item.est_total)}</span> },
     );
   }

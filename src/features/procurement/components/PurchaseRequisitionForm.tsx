@@ -217,7 +217,7 @@ export default function PurchaseRequisitionForm({
       const name = line.product_name.trim();
       if (!name) return "Every line needs a product.";
       if (!(Number(line.quantity) > 0)) return `${name}: enter the quantity.`;
-      if (!(Number(line.est_unit_price) > 0)) return `${name}: enter the estimated price.`;
+      if (!(Number(line.est_unit_price) > 0)) return `${name}: enter the estimated unit price.`;
     }
     return deliveryIssue(used.map((line) => ({ name: line.product_name.trim(), delivery: line.delivery })));
   };
@@ -411,7 +411,7 @@ export default function PurchaseRequisitionForm({
                 <span className={LINE_HEAD}>Category</span>
                 <span className={`${LINE_HEAD} text-center`}>Qty</span>
                 <span className={LINE_HEAD}>Tax</span>
-                <span className={LINE_HEAD}>EST. Price</span>
+                <span className={LINE_HEAD}>EST. Unit Price</span>
                 <span className={LINE_HEAD} />
               </div>
               <ol className="max-xl:divide-y max-xl:divide-[#f3f3f3] xl:py-1.5 dark:max-xl:divide-[#17304a]">
@@ -458,7 +458,7 @@ export default function PurchaseRequisitionForm({
                         <TaxBox value={line.tax_percent} onChange={(tax_percent) => setLine(line.key, { tax_percent })} />
                       </label>
                       <label className="block min-w-0 xl:px-2.5">
-                        <span className={label}>Est. price<span className="sr-only"> per unit of {name}</span></span>
+                        <span className={label}>Est. unit price<span className="sr-only"> of {name}</span></span>
                         <input className={LINE_BOX} type="number" min="0" step="any" placeholder="-" value={line.est_unit_price} onChange={(e) => setLine(line.key, { est_unit_price: e.target.value })} />
                       </label>
                       <button

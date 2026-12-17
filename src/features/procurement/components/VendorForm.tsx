@@ -1,8 +1,9 @@
 "use client";
 
 /* The vendor master form, laid out as the design's Create Vendor: Vendor
- * Details, Address Information, Primary Contact and Banking Details, with our
- * Tax Details and Commercial Terms among them and the documents beside. Used
+ * Details (GST Number or Aadhaar, by the registration, and PAN), Address
+ * Information, Primary Contact and Banking Details, with our Commercial Terms
+ * after them and the documents beside. Used
  * for a new vendor and for editing one. Vendors are entered by the
  * procurement team; there is no vendor self-service. Formats (mobile, email,
  * PIN, GSTIN, PAN, IFSC) and the fields needed to create a vendor are checked
@@ -11,7 +12,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type ReactNode } from "react";
-import { FiCheckCircle, FiCreditCard, FiFile, FiFileText, FiMapPin, FiPercent, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
+import { FiCheckCircle, FiCreditCard, FiFile, FiFileText, FiMapPin, FiTruck, FiUpload, FiUser, FiX } from "react-icons/fi";
 
 import { FormCard, FormSectionBlock } from "@/components/crm/FormCard";
 import FormPageHeader, { CancelButton, DraftButton, SubmitButton } from "@/components/crm/FormPageHeader";
@@ -19,7 +20,7 @@ import { AttachmentList, DocumentSlot } from "@/features/attachments/AttachmentL
 import { ATTACHMENT_ACCEPT, uploadAttachment, uploadAttachments, type StoredAttachment } from "@/features/attachments/attachments.api";
 import Dropzone from "@/features/attachments/Dropzone";
 import { toDateInput } from "@/lib/datetime";
-import { gstinError } from "@/lib/fieldChecks";
+import { aadhaarError, gstinError } from "@/lib/fieldChecks";
 import { COUNTRIES, DIAL_CODES, splitMobile } from "@/lib/regions";
 import { useUIStore } from "@/lib/store/ui.store";
 
@@ -42,6 +43,9 @@ const AREA = "w-full rounded-lg border px-3 py-2 outline-none focus:border-[#233
 const SIDE_BUTTON =
   "shrink-0 rounded-lg border border-slate-200 px-3 text-[12px] font-medium text-[#233353] hover:bg-slate-50 disabled:opacity-50 dark:border-[#17304a] dark:text-sky-300";
 const GRID = "grid grid-cols-1 gap-x-4 gap-y-4 sm:grid-cols-2";
+const EMPTY_SLOT =
+  "flex h-[39px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#d1d1d1] text-[12px] text-[#777777] hover:border-[#233353] dark:border-[#17304a] dark:text-slate-400";
+const FILLED_SLOT = "flex h-[39px] w-full items-center gap-2 rounded-lg bg-slate-50 px-3 text-[11px] dark:bg-[#0b2034]";
 
 /** An IFSC: four letters for the bank, a 0, then six for the branch. The
     server checks the same (vendors.IFSC). */
@@ -82,11 +86,11 @@ const ACCOUNT_TYPES = [
 ];
 
 type Docs = Vendor["documents"];
-type SingleDoc = "gst" | "pan" | "bank" | "msme";
+type SingleDoc = "gst" | "pan" | "aadhaar" | "bank" | "msme";
 
 const TEXT_FIELDS = [
   "name", "vendor_type", "vendor_type_other", "constitution", "trade_name", "established_on", "registration_type",
-  "contact_person", "designation", "mobile", "email", "address", "city", "state", "country", "pin_code", "gstin", "pan",
+  "contact_person", "designation", "mobile", "email", "address", "city", "state", "country", "pin_code", "gstin", "pan", "aadhaar",
   "bank_name", "account_holder", "account_number", "ifsc", "branch", "bank_address", "account_type", "micr", "bank_pin",
   "cheque_number", "website", "coi_number", "registration_no", "payment_terms", "credit_days", "freight_terms",
   "lead_time_days", "warranty_terms", "remarks",
@@ -123,6 +127,12 @@ const REQUIRED: { key: TextKey; label: string }[] = [
   { key: "bank_pin", label: "Bank PIN Code" },
   { key: "cheque_number", label: "Cancelled Cheque" },
 ];
+
+/** The tax identity each registration is created with. */
+const TAX_REQUIRED: Record<string, { key: TextKey; label: string }[]> = {
+  Registered: [{ key: "gstin", label: "GST Number" }, { key: "pan", label: "PAN" }],
+  "Un-registered": [{ key: "aadhaar", label: "Aadhaar" }, { key: "pan", label: "PAN" }],
+};
 
 const fromVendor = (v?: Vendor | null): Form => {
   const form = {} as Form;
@@ -210,7 +220,8 @@ export default function VendorForm({
   );
   const [docs, setDocs] = useState<Docs>(existing?.documents || {});
   const [uploading, setUploading] = useState(0);
-  const [chequeUploading, setChequeUploading] = useState(false);
+  /* The named documents on their way up. */
+  const [sending, setSending] = useState<Partial<Record<SingleDoc, boolean>>>({});
   const [saving, setSaving] = useState<"draft" | "submit" | null>(null);
   /* Set once Create Vendor was pressed with fields still empty: they are marked. */
   const [asked, setAsked] = useState(false);
@@ -218,7 +229,12 @@ export default function VendorForm({
   const set = (key: TextKey, value: string) => setForm((c) => ({ ...c, [key]: value }));
   const setCategories = (product_categories: string[]) => setForm((c) => ({ ...c, product_categories }));
 
-  const required = existing ? [] : REQUIRED.filter((r) => r.key !== "vendor_type_other" || form.vendor_type === "Other");
+  /* GST Number for a registered vendor, Aadhaar for an un-registered one. */
+  const unregistered = form.registration_type === "Un-registered";
+  const required = existing
+    ? []
+    : REQUIRED.flatMap((r) => (r.key === "registration_type" ? [r, ...(TAX_REQUIRED[form.registration_type] || [])] : [r]))
+        .filter((r) => r.key !== "vendor_type_other" || form.vendor_type === "Other");
   const missing = required.filter((r) => !form[r.key].trim());
   const isRequired = (key: TextKey) => key === "name" || required.some((r) => r.key === key);
   const invalid = (key: TextKey) => (asked && missing.some((r) => r.key === key) ? true : undefined);
@@ -320,17 +336,17 @@ export default function VendorForm({
     }
   };
 
-  const attachCheque = async (event: ChangeEvent<HTMLInputElement>) => {
+  const attachTo = (slot: SingleDoc) => async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    setChequeUploading(true);
+    setSending((c) => ({ ...c, [slot]: true }));
     try {
-      setDoc("bank", await uploadAttachment(file));
+      setDoc(slot, await uploadAttachment(file));
     } catch (failure) {
       addToast(errorDetail(failure, `${file.name} could not be uploaded.`), "error");
     } finally {
-      setChequeUploading(false);
+      setSending((c) => ({ ...c, [slot]: false }));
     }
   };
 
@@ -340,10 +356,15 @@ export default function VendorForm({
       document.getElementById("v-name")?.focus();
       return addToast("Enter the vendor's name.", "error");
     }
-    const gstSaveProblem = gstinError(form.gstin);
+    const gstSaveProblem = unregistered ? null : gstinError(form.gstin);
     if (gstSaveProblem) {
       setGstTouched(true);
       return addToast(`GSTIN: ${gstSaveProblem}`, "error");
+    }
+    const aadhaarProblem = unregistered ? aadhaarError(form.aadhaar) : null;
+    if (aadhaarProblem) {
+      document.getElementById("v-aadhaar")?.focus();
+      return addToast(aadhaarProblem, "error");
     }
     const termsIssue = terms.payment_term_type ? termsProblem(terms) : null;
     if (termsIssue) return addToast(termsIssue, "error");
@@ -362,7 +383,10 @@ export default function VendorForm({
       ...termsPayload(terms),
       lead_time_days: form.lead_time_days === "" ? null : Number(form.lead_time_days),
       brands: list(form.brands),
-      documents: docs,
+      /* Only the identity this registration has is sent. */
+      gstin: unregistered ? "" : form.gstin,
+      aadhaar: unregistered ? form.aadhaar : "",
+      documents: { ...docs, [unregistered ? "gst" : "aadhaar"]: undefined },
       status: !existing && submit ? "PENDING_VERIFICATION" : undefined,
     };
     setSaving(submit ? "submit" : "draft");
@@ -379,7 +403,7 @@ export default function VendorForm({
   };
 
   const cancel = () => (onClose ? onClose(false) : router.push("/procurement/vendors"));
-  const busy = saving !== null || uploading > 0 || chequeUploading;
+  const busy = saving !== null || uploading > 0 || Object.values(sending).some(Boolean);
 
   const fieldLabel = (key: TextKey, label: ReactNode) => (
     <label className={LABEL} htmlFor={`v-${key}`}>
@@ -406,6 +430,27 @@ export default function VendorForm({
       </select>
     </div>
   );
+
+  /* The upload beside an identity number, level with its box. */
+  const proof = (slot: SingleDoc, label: string) => (
+    <div className="flex items-start sm:justify-end sm:pt-6">
+      <div className="w-full sm:w-[180px]">
+        <DocumentSlot
+          label={label}
+          file={docs[slot]}
+          uploading={Boolean(sending[slot])}
+          onFile={attachTo(slot)}
+          onRemove={() => setDoc(slot, undefined)}
+          emptyClassName={EMPTY_SLOT}
+          filledClassName={FILLED_SLOT}
+        />
+      </div>
+    </div>
+  );
+  /* What a change of registration takes off the record, said before saving. */
+  const dropped = unregistered
+    ? (existing?.gstin || existing?.documents?.gst) && "The GSTIN and GST certificate on record are removed when you save."
+    : form.registration_type && existing?.aadhaar_last4 && "The Aadhaar on record is removed when you save.";
 
   /* A value saved before its list is still shown. */
   const countries = choices([...new Set([...COUNTRIES, ...(form.country ? [form.country] : [])])]);
@@ -453,6 +498,72 @@ export default function VendorForm({
               <CategoryPicker value={form.product_categories} onChange={setCategories} />
               {input("brands", "Brands", { placeholder: "Type brand names, separated by commas" })}
               <div className="sm:col-span-2">{select("registration_type", "Registration", "Select registration type", REGISTRATION_TYPES)}</div>
+              {/* Which numbers are asked for depends on the registration, so
+                  none of them show until it is chosen. */}
+              {form.registration_type && (
+                <>
+                {unregistered ? (
+                  <>
+                    <div>
+                      {input("aadhaar", "Aadhaar", {
+                        inputMode: "numeric",
+                        autoComplete: "off",
+                        maxLength: 14,
+                        placeholder: existing?.aadhaar_last4 ? `Saved, ending ${existing.aadhaar_last4}` : "Enter Aadhaar",
+                        "aria-describedby": existing?.aadhaar_last4 ? "v-aadhaar-note" : undefined,
+                      })}
+                      {existing?.aadhaar_last4 && <p id="v-aadhaar-note" className="mt-1 text-[11px] text-slate-400">Leave blank to keep it.</p>}
+                    </div>
+                    {proof("aadhaar", "Aadhaar")}
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      {fieldLabel("gstin", "GST Number")}
+                      <div className="flex gap-2">
+                        <input
+                          id="v-gstin"
+                          className={FIELD}
+                          value={form.gstin}
+                          maxLength={15}
+                          aria-invalid={Boolean(gstProblem) || invalid("gstin")}
+                          placeholder="Enter GSTIN"
+                          onChange={(e) => {
+                            set("gstin", e.target.value.toUpperCase().replace(/\s/g, ""));
+                            setGstCheck(null);
+                          }}
+                          onBlur={() => setGstTouched(true)}
+                        />
+                        <button type="button" onClick={checkGstin} disabled={!form.gstin.trim() || checkingGst} className={SIDE_BUTTON}>
+                          {checkingGst ? "Checking..." : "Check"}
+                        </button>
+                      </div>
+                      {gstProblem ? (
+                        <p className="mt-1 text-[11px] text-rose-500">{gstProblem}</p>
+                      ) : gstCheck?.valid ? (
+                        <p className="mt-1 flex items-start gap-1 text-[11px] text-emerald-700">
+                          <FiCheckCircle className="mt-0.5 shrink-0" />
+                          <span>
+                            Valid GSTIN{gstCheck.state ? ` · ${gstCheck.state}` : ""}{gstCheck.pan ? ` · PAN ${gstCheck.pan}` : ""}.{" "}
+                            <span className="text-slate-400">{gstCheck.live.detail}</span>
+                          </span>
+                        </p>
+                      ) : gstCheck && !gstCheck.valid ? (
+                        <p className="mt-1 text-[11px] text-rose-500">{gstCheck.reason}</p>
+                      ) : null}
+                    </div>
+                    {proof("gst", "GST Certificate")}
+                  </>
+                )}
+                {input("pan", "PAN Number", { maxLength: 10, placeholder: "Enter PAN" })}
+                {proof("pan", "PAN Card")}
+                </>
+              )}
+              {(dropped || (existing && form.registration_type)) && (
+                <p className="text-[11px] text-amber-700 sm:col-span-2 dark:text-amber-300">
+                  {dropped || `Changing the ${unregistered ? "Aadhaar" : "GSTIN"} sends the vendor back for verification.`}
+                </p>
+              )}
               {input("registration_no", "Registration Number", { maxLength: 60 })}
               {input("coi_number", "COI Number", { maxLength: 60 })}
             </div>
@@ -499,48 +610,6 @@ export default function VendorForm({
               </div>
               {input("email", "Email Address", { type: "email", placeholder: "Enter email address", maxLength: 200 })}
             </div>
-          </FormSectionBlock>
-
-          <FormSectionBlock icon={<FiPercent />} title="Tax Details">
-            <div className={GRID}>
-              <div>
-                {fieldLabel("gstin", "GSTIN")}
-                <div className="flex gap-2">
-                  <input
-                    id="v-gstin"
-                    className={FIELD}
-                    value={form.gstin}
-                    maxLength={15}
-                    aria-invalid={Boolean(gstProblem)}
-                    onChange={(e) => {
-                      set("gstin", e.target.value.toUpperCase().replace(/\s/g, ""));
-                      setGstCheck(null);
-                    }}
-                    onBlur={() => setGstTouched(true)}
-                  />
-                  <button type="button" onClick={checkGstin} disabled={!form.gstin.trim() || checkingGst} className={SIDE_BUTTON}>
-                    {checkingGst ? "Checking..." : "Check"}
-                  </button>
-                </div>
-                {gstProblem ? (
-                  <p className="mt-1 text-[11px] text-rose-500">{gstProblem}</p>
-                ) : gstCheck?.valid ? (
-                  <p className="mt-1 flex items-start gap-1 text-[11px] text-emerald-700">
-                    <FiCheckCircle className="mt-0.5 shrink-0" />
-                    <span>
-                      Valid GSTIN{gstCheck.state ? ` · ${gstCheck.state}` : ""}{gstCheck.pan ? ` · PAN ${gstCheck.pan}` : ""}.{" "}
-                      <span className="text-slate-400">{gstCheck.live.detail}</span>
-                    </span>
-                  </p>
-                ) : gstCheck && !gstCheck.valid ? (
-                  <p className="mt-1 text-[11px] text-rose-500">{gstCheck.reason}</p>
-                ) : null}
-              </div>
-              {input("pan", "PAN", { maxLength: 10 })}
-            </div>
-            {existing && (
-              <p className="mt-3 text-[11px] text-amber-700">Changing the GSTIN sends the vendor back for verification.</p>
-            )}
           </FormSectionBlock>
 
           {/* A whole IFSC fills the bank name, branch, address, PIN and MICR
@@ -603,11 +672,11 @@ export default function VendorForm({
                   <DocumentSlot
                     label="Cancelled Cheque"
                     file={docs.bank}
-                    uploading={chequeUploading}
-                    onFile={attachCheque}
+                    uploading={Boolean(sending.bank)}
+                    onFile={attachTo("bank")}
                     onRemove={() => setDoc("bank", undefined)}
-                    emptyClassName="flex h-[39px] w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-[#d1d1d1] text-[12px] text-[#777777] hover:border-[#233353] dark:border-[#17304a] dark:text-slate-400"
-                    filledClassName="flex h-[39px] w-full items-center gap-2 rounded-lg bg-slate-50 px-3 text-[11px] dark:bg-[#0b2034]"
+                    emptyClassName={EMPTY_SLOT}
+                    filledClassName={FILLED_SLOT}
                   />
                 </div>
               </div>
@@ -646,10 +715,10 @@ export default function VendorForm({
                   onRemove={(index) => setDocs((c) => ({ ...c, other: (c.other || []).filter((_, at) => at !== index) }))}
                 />
                 <p className="text-[11px] text-[#999999]">
-                  GST, PAN and the cancelled cheque (under Banking Details) are needed before the vendor can be verified.
+                  {form.registration_type
+                    ? `${unregistered ? "Aadhaar" : "GST"}, PAN and the cancelled cheque (beside their numbers) are needed before the vendor can be verified.`
+                    : "Choose the Registration to add the tax numbers and their documents."}
                 </p>
-                <DocSlot label="GST Certificate" file={docs.gst} onChange={(f) => setDoc("gst", f)} />
-                <DocSlot label="PAN Card" file={docs.pan} onChange={(f) => setDoc("pan", f)} />
                 <DocSlot label="MSME Certificate" file={docs.msme} onChange={(f) => setDoc("msme", f)} />
                 <div>
                   <label className={LABEL} htmlFor="v-remarks">Remarks</label>
