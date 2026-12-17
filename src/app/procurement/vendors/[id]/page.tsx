@@ -213,7 +213,11 @@ export default function VendorDetailPage() {
 
           <Panel title="Tax Details">
             <div className={FIELDS}>
-              <Field label="GSTIN">{vendor.gstin}</Field>
+              {vendor.registration_type === "Un-registered" ? (
+                <Field label="Aadhaar">{vendor.aadhaar_last4 ? `XXXX XXXX ${vendor.aadhaar_last4}` : null}</Field>
+              ) : (
+                <Field label="GSTIN">{vendor.gstin}</Field>
+              )}
               <Field label="PAN">{vendor.pan}</Field>
             </div>
           </Panel>
@@ -323,7 +327,12 @@ export default function VendorDetailPage() {
           </Panel>
           <Panel title="Attached Documents">
             <div className="space-y-3">
-              {([["gst", "GST Certificate"], ["pan", "PAN Card"], ["bank", "Cancelled Cheque"], ["msme", "MSME Certificate"]] as const).map(([key, label]) => (
+              {([
+                vendor.registration_type === "Un-registered" ? (["aadhaar", "Aadhaar"] as const) : (["gst", "GST Certificate"] as const),
+                ["pan", "PAN Card"] as const,
+                ["bank", "Cancelled Cheque"] as const,
+                ["msme", "MSME Certificate"] as const,
+              ]).map(([key, label]) => (
                 <div key={key}>
                   <p className="mb-1 text-[11px] text-[#777777]">{label}</p>
                   <AttachmentList files={[docs[key]].filter((f): f is NonNullable<typeof f> => Boolean(f))} empty="Not uploaded." />

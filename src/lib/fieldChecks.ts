@@ -113,6 +113,15 @@ export function mobileError(
   return null;
 }
 
+/** Twelve digits, not starting with 0 or 1; the server asks the same. */
+export function aadhaarError(value: string | null | undefined): string | null {
+  const text = String(value ?? "").replace(/[\s-]/g, "");
+
+  if (!text) return null;
+
+  return /^[2-9]\d{11}$/.test(text) ? null : "An Aadhaar is 12 digits and does not start with 0 or 1.";
+}
+
 export function gstinError(
   value: string | null | undefined,
   { field = "GSTIN" } = {},

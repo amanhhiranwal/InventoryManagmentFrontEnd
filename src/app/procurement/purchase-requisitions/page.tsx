@@ -2,9 +2,9 @@
 
 /**
  * Purchase Requisition: every PR, raised against a pre-requisition or on its
- * own, by tab. It takes the place of the procurement desk's list. Needs
- * procurement.read; adding and cancelling need procurement.manage - the
- * server checks both.
+ * own, by tab. It takes the place of the procurement desk's list. A head or
+ * manager without procurement.read sees the ones put to them for approval.
+ * Adding and cancelling need procurement.manage - the server checks all of it.
  */
 
 import Link from "next/link";
@@ -309,7 +309,9 @@ export default function PurchaseRequisitionsPage() {
             text={
               narrowed
                 ? "No purchase requisitions match."
-                : "No purchase requisitions yet. Raise one from an approved pre-requisition, or use Add Purchase Requisition."
+                : list?.scope === "approver"
+                  ? "No purchase requisitions have come to you for approval yet."
+                  : "No purchase requisitions yet. Raise one from an approved pre-requisition, or use Add Purchase Requisition."
             }
           />
         ) : (

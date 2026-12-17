@@ -43,6 +43,14 @@ const FALLBACK_MODES = [
   { value: "PDC", label: "Post-dated cheque" },
 ];
 
+/** What each way of paying asks for, and when: nothing more is filled in
+    with the terms themselves. */
+const MODE_NOTE: Record<string, string> = {
+  BANK_TRANSFER:
+    "Nothing to add now. Each instalment of the order takes the bank and transfer reference, and accounts attach the proof of payment when they pay.",
+  PDC: "Nothing to add now. Each instalment of the order takes the cheque number, bank and date, and accounts attach the cheque copy when they pay.",
+};
+
 /** What the server is sent; empty fields are left out. */
 export const termsPayload = (value: TermsValue) =>
   value.payment_term_type
@@ -89,7 +97,6 @@ export default function PaymentTermsFields({
   total,
   idPrefix = "terms",
   required = true,
-  quiet = false,
 }: {
   value: TermsValue;
   onChange: (value: TermsValue) => void;
@@ -97,8 +104,6 @@ export default function PaymentTermsFields({
   /** The PO total, for the instalment preview. */
   total?: number;
   idPrefix?: string;
-  /** Show only the terms until they are chosen. */
-  quiet?: boolean;
   /** False where terms are optional (a vendor's usual terms). */
   required?: boolean;
 }) {
@@ -153,14 +158,28 @@ export default function PaymentTermsFields({
             </select>
           </div>
         )}
-        <div className={`${hasAdvance || days ? "" : "sm:col-span-2"} ${quiet && !kind ? "hidden" : ""}`}>
-          <label className={LABEL} htmlFor={`${idPrefix}-mode`}>Paid by</label>
-          <select id={`${idPrefix}-mode`} className={INPUT} value={value.payment_mode} onChange={(e) => set({ payment_mode: e.target.value })}>
-            {modes.map((m) => (
-              <option key={m.value} value={m.value}>{m.label}</option>
-            ))}
-          </select>
-        </div>
+        {/* Asked only with terms: a method on its own is not saved. */}
+        {kind && (
+          <div className={hasAdvance || days ? "" : "sm:col-span-2"}>
+            <label className={LABEL} htmlFor={`${idPrefix}-mode`}>Paid by</label>
+            <select
+              id={`${idPrefix}-mode`}
+              className={INPUT}
+              value={value.payment_mode}
+              aria-describedby={`${idPrefix}-mode-note`}
+              onChange={(e) => set({ payment_mode: e.target.value })}
+            >
+              {modes.map((m) => (
+                <option key={m.value} value={m.value}>{m.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {kind && MODE_NOTE[value.payment_mode] && (
+          <p id={`${idPrefix}-mode-note`} aria-live="polite" className="text-[11px] text-[#777777] sm:col-span-2 dark:text-slate-400">
+            {MODE_NOTE[value.payment_mode]}
+          </p>
+        )}
       </div>
 
       {preview.length > 0 && (

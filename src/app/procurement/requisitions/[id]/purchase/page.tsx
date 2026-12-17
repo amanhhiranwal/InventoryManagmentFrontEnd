@@ -184,7 +184,7 @@ export default function PurchaseRequisitionPage() {
   const save = async (send: boolean) => {
     if (send) {
       const unpriced = lines.find((l) => !(Number(l.est_unit_price) > 0));
-      if (unpriced) return addToast(`${items.get(unpriced.id)?.product_name}: enter the estimated price.`, "error");
+      if (unpriced) return addToast(`${items.get(unpriced.id)?.product_name}: enter the estimated unit price.`, "error");
       const issue = deliveryIssue(lines.map((l) => ({ name: items.get(l.id)?.product_name || "", delivery: l.delivery })));
       if (issue) return addToast(issue, "error");
     }
@@ -406,7 +406,7 @@ export default function PurchaseRequisitionPage() {
             <div className="overflow-x-auto rounded-xl border border-[#e4e4e4] dark:border-[#17304a]">
               <div className="md:min-w-[712px]">
                 <div className={`hidden border-b border-[#e4e4e4] text-[12px] text-[#777777] md:grid dark:border-[#17304a] dark:text-slate-400 ${GRID}`} aria-hidden>
-                  {["S.No", "Product", "Specification", "Category", "Qty", "Tax", "EST. Price"].map((heading, i) => (
+                  {["S.No", "Product", "Specification", "Category", "Qty", "Tax", "EST. Unit Price"].map((heading, i) => (
                     <span key={heading} className={`${LINE_HEAD} ${i ? "" : "text-center"}`}>{heading}</span>
                   ))}
                 </div>
@@ -446,7 +446,7 @@ export default function PurchaseRequisitionPage() {
                           )}
                         </label>
                         <label className="block min-w-0 md:px-2.5">
-                          <span className={label}>Est. price<span className="sr-only"> per unit of {name}</span></span>
+                          <span className={label}>Est. unit price<span className="sr-only"> of {name}</span></span>
                           {editable ? (
                             <input className={LINE_BOX} type="number" min="0" step="any" placeholder="-" value={line.est_unit_price} onChange={(e) => set(line.id, { est_unit_price: e.target.value })} />
                           ) : (

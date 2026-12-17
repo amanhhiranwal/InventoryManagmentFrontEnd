@@ -390,6 +390,8 @@ export const getPurchaseRequisitionsApi = async (params: Record<string, unknown>
   (await api.get("/api/v1/procurement/purchase-requisitions", { params })).data as {
     data: Requisition[];
     total: number;
+    /** "all" for procurement; "approver": only what has been put to them. */
+    scope: "all" | "approver";
     /** By tab: ALL, DRAFT, PENDING, APPROVED, COMPLETED. */
     counts: Record<string, number>;
     summary: {
@@ -571,6 +573,8 @@ export interface Vendor {
   pin_code?: string | null;
   gstin?: string | null;
   pan?: string | null;
+  /** An un-registered vendor's Aadhaar: the last four digits are all that is sent. */
+  aadhaar_last4?: string | null;
   bank_name?: string | null;
   account_holder?: string | null;
   account_number?: string | null;
@@ -598,6 +602,7 @@ export interface Vendor {
   documents: {
     gst?: StoredAttachment;
     pan?: StoredAttachment;
+    aadhaar?: StoredAttachment;
     bank?: StoredAttachment;
     msme?: StoredAttachment;
     other?: StoredAttachment[];
@@ -875,6 +880,8 @@ export interface PurchaseOrder {
   taxable_total: number;
   gst_total: number;
   charges_total: number;
+  /** Transport paid separately from the lines, when the order says so. */
+  transport_charge?: number | null;
   grand_total: number;
   status: string;
   submitted_at?: string | null;
@@ -1118,6 +1125,12 @@ export const getPurchaseOrderRequisitionPrefillApi = async (id: number | string)
 /** A draft PO from the New Purchase Order form; the server prices it and builds the schedule. */
 export const createDirectPurchaseOrderApi = async (payload: Record<string, unknown>) =>
   (await api.post("/api/v1/purchase-orders/direct", payload)).data as { data: PurchaseOrder; message: string };
+/** A draft and its requisition, to open it on the order form again. */
+export const getPurchaseOrderEditFormApi = async (id: number | string): Promise<{ order: PurchaseOrder; prefill: RequisitionPrefill }> =>
+  (await api.get(`/api/v1/purchase-orders/${id}/form`, { skipErrorToast: true })).data.data;
+/** A draft saved again from the order form, by the rules of a new one. */
+export const updateDirectPurchaseOrderApi = async (id: number, payload: Record<string, unknown>) =>
+  (await api.put(`/api/v1/purchase-orders/${id}/direct`, payload)).data as { data: PurchaseOrder; message: string };
 export const getPurchaseOrderApi = async (id: number | string): Promise<PurchaseOrder> =>
   (await api.get(`/api/v1/purchase-orders/${id}`)).data.data;
 /** A draft PO from a vendor's quotation, for the chosen lines, with its payment terms. */
@@ -1217,8 +1230,6 @@ export const updatePaymentApi = async (poId: number, paymentId: number, payload:
     data: PurchaseOrder;
     message: string;
   };
-export const updatePurchaseOrderApi = async (id: number, payload: Record<string, unknown>) =>
-  (await api.put(`/api/v1/purchase-orders/${id}`, payload)).data as { data: PurchaseOrder; message: string };
 export const purchaseOrderActionApi = async (id: number, action: string, remarks?: string) =>
   (await api.post(`/api/v1/purchase-orders/${id}/action`, { action, remarks })).data as {
     data: PurchaseOrder;
