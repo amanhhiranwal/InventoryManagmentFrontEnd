@@ -188,7 +188,7 @@ const postcodeError = (value: string, country?: string, required = false) => {
 
 /** What is wrong with a delivery address, or null when it is complete. */
 export const deliveryProblem = (value: Delivery): string | null => {
-  if (!value.choice) return "choose a warehouse or Others";
+  if (!value.choice) return "choose a warehouse or add another address";
   if (value.choice !== OTHERS) return value.address.trim() ? null : "the warehouse has no address on record";
   const { line1, city, state, pincode, country } = value.parts;
   if (!line1.trim()) return "enter the street address";
@@ -241,7 +241,7 @@ const ADDRESS_FIELD =
 const partsOf = (store: DeliveryWarehouse): AddressParts => ({ ...NO_PARTS, ...store.parts, country: store.parts.country || "" });
 
 /** The one delivery address of a purchase requisition: where it goes - a
- *  warehouse of the company, or Others - and then the address fields, filled
+ *  warehouse of the company, or another address - and then the fields, filled
  *  from the warehouse's record or typed in. Each line still carries the
  *  address, so `lines` is every line's and a change is for all of them. */
 export function DeliveryAddressFields({
@@ -275,8 +275,8 @@ export function DeliveryAddressFields({
   const mixed = lines.some((line) => !sameDelivery(line, value));
   /* A saved warehouse that is no longer offered has to be chosen again. */
   const gone = Boolean(value.choice) && !typed && !store && stores.length > 0;
-  /* Picking from the list starts that choice afresh, so Others is typed from
-     empty and never carries another place's address. */
+  /* Picking from the list starts that choice afresh, so another address is
+     typed from empty and never carries another place's. */
   const choose = (choice: string) => {
     const picked = stores.find((w) => w.id === choice);
     onChange({ choice, name: "", address: picked ? picked.address : "", parts: NO_PARTS });
@@ -306,11 +306,11 @@ export function DeliveryAddressFields({
         <div className="sm:col-span-2">
           <label className={ADDRESS_LABEL} htmlFor={`${id}-to`}>Deliver To *</label>
           <select id={`${id}-to`} className={ADDRESS_FIELD} required value={typed || store ? value.choice : ""} onChange={(event) => choose(event.target.value)}>
-            <option value="">Select warehouse or Others</option>
+            <option value="">Select warehouse or add another address</option>
             {stores.map((w) => (
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
-            <option value={OTHERS}>Others</option>
+            <option value={OTHERS}>Add another address</option>
           </select>
           {gone ? (
             <p role="alert" className="mt-1.5 whitespace-pre-line text-[11px] text-rose-600">
@@ -320,13 +320,13 @@ export function DeliveryAddressFields({
           ) : (
             <p className="mt-1.5 text-[11px] text-[#777777] dark:text-slate-400">
               {store
-                ? "The address on the warehouse's record. Choose Others to type a different one."
+                ? "The address on the warehouse's record. Choose Add another address to type a different one."
                 : typed
                   ? "Type the address below."
                   : !companyChosen
                     ? "Choose the company above to see its warehouses."
                     : stores.length === 0
-                      ? "This company has no warehouse on record. Choose Others to type an address."
+                      ? "This company has no warehouse on record. Choose Add another address to type one."
                       : "The address fills in from the warehouse you pick."}
             </p>
           )}

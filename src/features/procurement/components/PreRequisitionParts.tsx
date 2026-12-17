@@ -34,7 +34,7 @@ export function DeliveryInfo({ item, products }: { item: RequisitionItem; produc
   return (
     <dl className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
       {products && <InfoRow className="md:col-span-2" label="For" value={products.join(", ")} />}
-      <InfoRow className="md:col-span-2" label="Deliver To" value={item.delivery_location || (item.delivery_address ? "Others" : "")} />
+      <InfoRow className="md:col-span-2" label="Deliver To" value={item.delivery_location || (item.delivery_address ? "Another address" : "")} />
       {fields ? (
         <>
           <InfoRow label="Street Address" value={[fields.line1, fields.line2].filter(Boolean).join(", ")} />
