@@ -55,7 +55,6 @@ import {
   FiEdit2,
   FiFileText,
   FiInfo,
-  FiPackage,
   FiPlus,
   FiRepeat,
   FiSend,

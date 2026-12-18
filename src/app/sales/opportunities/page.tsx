@@ -594,7 +594,7 @@ function mapLeadToOpportunity(lead: any): Opportunity {
     /* Clean opportunity name: prefer organization name if title was formatted
        as "Contact (Organization)". */
     name: (() => {
-      let rawName = lead.title || lead.opportunity_name || company;
+      const rawName = lead.title || lead.opportunity_name || company;
       if (rawName && rawName.includes("(") && rawName.endsWith(")")) {
         const match = rawName.match(/\((.*?)\)$/);
         if (match && match[1]) {

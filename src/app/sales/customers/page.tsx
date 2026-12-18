@@ -1017,20 +1017,6 @@ function FilterSelect({
    SMALL PIECES
 ================================================================ */
 
-/** Column label with the design's sort chevrons. */
-function SortLabel({ label }: { label: string }) {
-  return (
-    <span className="flex items-center gap-2 whitespace-nowrap">
-      {label}
-
-      <span className="flex flex-col leading-[6px] text-slate-300">
-        <span>⌃</span>
-        <span>⌄</span>
-      </span>
-    </span>
-  );
-}
-
 /** Outlined pill with a leading dot, as in the design. */
 function CustomerStatus({ status }: { status: Customer["status"] }) {
   const active = status === "Active";

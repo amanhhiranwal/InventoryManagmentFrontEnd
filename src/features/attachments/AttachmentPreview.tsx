@@ -148,7 +148,6 @@ export default function AttachmentPreview({ file, onClose }: Props) {
               className="h-full w-full border-0 bg-white"
             />
           ) : kind === "image" ? (
-            // eslint-disable-next-line @next/next/no-img-element
             <img
               src={url}
               alt={file.name}

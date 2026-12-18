@@ -83,7 +83,6 @@ import {
   type PaymentTermOption,
 } from "@/features/proformaInvoices/api/proformaInvoices.api";
 import { sendSalesOrderForApproval } from "@/features/salesOrders/sendForApproval";
-import DocumentPrintPreview from "@/components/documents/DocumentPrintPreview";
 import {
   ATTACHMENT_ACCEPT,
   StoredAttachment,
@@ -117,14 +116,12 @@ import {
   FiMoreVertical,
   FiX,
   FiCalendar,
-  FiClipboard,
   FiFolder,
   FiInfo,
   FiEdit2,
   FiTrash2,
   FiMinus,
   FiBox,
-  FiPackage,
   FiMapPin,
   FiUpload,
   FiShield,
@@ -803,7 +800,7 @@ export default function OrdersListPage() {
 
   const statusCounts = useMemo(() => {
     const counts: Record<StatusFilter, number> = {
-      "All Orders": orders.length,
+      "All Orders": 0,
       Draft: 0,
       "Pending Approval": 0,
       Approved: 0,
@@ -899,7 +896,7 @@ export default function OrdersListPage() {
 
       return true;
     });
-  }, [orders, activeTab, search, appliedFilters]);
+  }, [orders, activeTab, appliedFilters]);
 
   /* =======================================================
      PAGINATION

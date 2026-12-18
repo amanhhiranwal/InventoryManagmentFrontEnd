@@ -548,9 +548,6 @@ export default function InventoryPage() {
      totals - the point of the header is what the warehouse holds
      altogether, which a sum of the hundred rows on screen is not.
   -------------------------------------------------------------------- */
-  const stockOf = (item: InventoryItem): number =>
-    Number(item.attributes?.instock ?? item.attributes?.stock ?? 0);
-
   /* A tab per product type, plus "All Products", counted by the server
      over the whole catalogue. Only types that are actually stocked get a
      tab: a catalogue of seven types and one empty one is a row of tabs
