@@ -30,6 +30,8 @@ export interface User {
   designation?: string | null;
   /** Managers they also report to, beside reports_to_id. */
   also_reports_to_ids?: string[];
+  /** Their names, so the list can show both managers. */
+  also_reports_to_names?: string[];
   /** Warehouses they may work in, within their companies. */
   warehouse_ids?: string[];
 }
