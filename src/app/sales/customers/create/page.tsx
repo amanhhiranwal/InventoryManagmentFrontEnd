@@ -3,7 +3,7 @@
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AxiosError } from "axios";
-import { FiChevronDown, FiX } from "react-icons/fi";
+import { FiChevronDown } from "react-icons/fi";
 import {
   LuBuilding2,
   LuFileText,

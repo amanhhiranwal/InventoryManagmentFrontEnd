@@ -31,7 +31,6 @@ import {
 
 import { useUIStore } from "@/lib/store/ui.store";
 import {
-  ATTACHMENT_ACCEPT,
   MAX_ATTACHMENT_BYTES,
   StoredAttachment,
   asAttachments,
@@ -45,7 +44,6 @@ import {
   createLeadApi,
   getLeadActivitiesApi,
   importLeadsApi,
-  getLeadsApi,
   getLeadsPageApi,
   ListFigure,
   logLeadActivityApi,
@@ -600,19 +598,6 @@ function getInitials(value?: string) {
 
 function isLeadDead(lead: Lead) {
   return lead.status === "LOST" || lead.stage === "dead";
-}
-
-function isLeadQualified(lead: Lead) {
-  return (
-    lead.status === "QUALIFIED" ||
-    lead.status === "CONVERTED" ||
-    lead.stage === "opportunity" ||
-    lead.stage === "quotation"
-  );
-}
-
-function isLeadNew(lead: Lead) {
-  return lead.status === "NEW" || lead.stage === "lead";
 }
 
 function formatDateInput(value: string) {
@@ -4168,18 +4153,6 @@ function StatusBadge({ status, stage }: { status: string; stage: string }) {
         : "NEW");
 
   return <StatusPill status={canonical} />;
-}
-function TableHeader({ label }: { label: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      {label}
-
-      <span className="flex flex-col leading-[6px] text-slate-300">
-        <span>⌃</span>
-        <span>⌄</span>
-      </span>
-    </span>
-  );
 }
 
 function FilterChip({ label }: { label: string }) {

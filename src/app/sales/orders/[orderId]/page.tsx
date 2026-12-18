@@ -74,7 +74,6 @@ import {
   FiInfo,
   FiPlayCircle,
   FiMinus,
-  FiPackage,
   FiPlus,
   FiTrash2,
   FiSend,

@@ -116,7 +116,6 @@ import {
   createQuotationApi,
   getQuotationApi,
   getQuotationSenderApi,
-  getQuotationsApi,
   getQuotationsPageApi,
   saveQuotationEmailDraftApi,
   sendQuotationApi,
@@ -150,7 +149,6 @@ import {
   FiInfo,
   FiMapPin,
   FiFileText,
-  FiPackage,
   FiShield,
   FiTrash2,
   FiDownload,
@@ -1070,13 +1068,6 @@ export default function QuotationPage() {
       cancelled = true;
     };
   }, [priceType, discountPercent, customerTypeName]);
-
-  /* The saved proposal being edited, if there is one. The preview says
-     what *would* need signing; this says what actually has been. */
-  const editingRow =
-    editingId === null
-      ? undefined
-      : quotations.find((row) => row.id === editingId);
 
   /* A proposal needs no signature to go out, and nothing holds the
      email back. It is a price put in front of a customer to see what
@@ -3226,20 +3217,6 @@ const STEPPER =
 /** Red for PDF/DOC, green for spreadsheets, as in the design. */
 function fileTone(name: string) {
   return /\.(xls|xlsx|csv)$/i.test(name) ? "text-emerald-600" : "text-rose-500";
-}
-
-/** Column header with the sort chevrons used across the CRM tables. */
-function SortLabel({ children }: { children: ReactNode }) {
-  return (
-    <span className="flex items-center gap-2">
-      {children}
-
-      <span className="flex flex-col leading-[6px] text-slate-300">
-        <span>⌃</span>
-        <span>⌄</span>
-      </span>
-    </span>
-  );
 }
 
 /** Read-only "Label: value" pair used at the top of the create form. */
