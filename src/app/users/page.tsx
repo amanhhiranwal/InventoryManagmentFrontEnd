@@ -617,7 +617,13 @@ export default function UserListPage() {
             .map((c) => c.company_name)
             .join(" / "),
       },
-      { header: "Reports To", value: (u) => u.reports_to_name || "" },
+      {
+        header: "Reports To",
+        value: (u) =>
+          [u.reports_to_name, ...(u.also_reports_to_names || [])]
+            .filter(Boolean)
+            .join(" / "),
+      },
       {
         header: "Created",
         value: (u) =>
@@ -758,6 +764,17 @@ export default function UserListPage() {
             u.company_ids?.includes(c.id),
           );
 
+          /* The main manager first, then anyone they also report to. */
+          const reportsTo = [
+            ...(u.reports_to_name
+              ? [{ name: u.reports_to_name, also: false }]
+              : []),
+            ...(u.also_reports_to_names || []).map((name) => ({
+              name,
+              also: true,
+            })),
+          ];
+
           return (
             <tr
               key={u.id}
@@ -809,8 +826,25 @@ export default function UserListPage() {
                 {u.location || "—"}
               </td>
 
-              <td className="px-4 py-3 text-[12px] text-slate-600 dark:text-slate-300">
-                {u.reports_to_name || "—"}
+              <td className="px-4 py-3">
+                {reportsTo.length > 0 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {reportsTo.map((m, i) => (
+                      <span
+                        key={`${m.name}-${i}`}
+                        title={m.also ? "Also reports to" : "Reports to"}
+                        className="rounded bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-700 dark:bg-sky-500/10 dark:text-sky-300"
+                      >
+                        <span className="sr-only">
+                          {m.also ? "Also reports to " : "Reports to "}
+                        </span>
+                        {m.name}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">—</span>
+                )}
               </td>
 
               <td className="px-4 py-3 text-[12px] text-slate-600 dark:text-slate-300">
