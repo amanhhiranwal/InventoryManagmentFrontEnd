@@ -4520,8 +4520,8 @@ export default function OrdersListPage() {
       ================================================= */}
 
       <div className="overflow-hidden rounded-xl bg-white dark:border dark:border-[#17304a] dark:bg-[#071929]">
-        {/* The rows scroll under the heading rather than past it. */}
-        <div className="max-h-[calc(100vh-390px)] min-h-[260px] overflow-auto">
+        {/* The page scrolls once; the table only scrolls sideways. */}
+        <div className="min-h-[260px] overflow-x-auto">
           <table className={`w-full text-left ${LIST_TABLE}`}>
             <thead className="sticky top-0 z-20">
               <tr className="border-b border-slate-200 [&>th]:sticky [&>th]:top-0 [&>th]:bg-white dark:border-[#17304a] dark:[&>th]:bg-[#071929]">

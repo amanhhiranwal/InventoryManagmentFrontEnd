@@ -2932,8 +2932,8 @@ export default function QuotationPage() {
       </div>
 
       <TableCard>
-        {/* The rows scroll under the heading rather than past it. */}
-        <div className="max-h-[calc(100vh-380px)] min-h-[260px] overflow-auto">
+        {/* The page scrolls once; the table only scrolls sideways. */}
+        <div className="min-h-[260px] overflow-x-auto">
           <table className={`w-full min-w-[900px] ${LIST_TABLE}`}>
             <thead className="sticky top-0 z-20 border-b border-slate-200 dark:border-[#17304a]">
               <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:bg-white dark:[&>th]:bg-[#071929]">
