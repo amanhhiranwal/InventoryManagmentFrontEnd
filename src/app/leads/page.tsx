@@ -2244,10 +2244,8 @@ export default function LeadsPage() {
           <EmptyLeads />
         ) : (
           <>
-            {/* The rows scroll under the heading rather than past it, so
-                the column a value belongs to is still readable at the
-                bottom of a full page. */}
-            <div className="max-h-[calc(100vh-330px)] min-h-[260px] overflow-auto">
+            {/* The page scrolls once; the table only scrolls sideways. */}
+            <div className="min-h-[260px] overflow-x-auto">
               <table className={`w-full min-w-[900px] border-collapse text-left ${LIST_TABLE}`}>
                 <thead className="sticky top-0 z-20">
                   <tr

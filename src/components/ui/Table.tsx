@@ -76,10 +76,11 @@ export default function Table({
        TableCard and LIST_TABLE in components/crm/ListPageShell - so a
        Masters table and a Leads table are recognisably the same table. */
     <div className="overflow-hidden rounded-xl bg-white dark:border dark:border-[#17304a] dark:bg-[#071929]">
-      {/* The rows scroll under the heading rather than past it, so the
-          column a value belongs to is readable at the foot of a full
-          page. */}
-      <div className="max-h-[calc(100vh-330px)] min-h-[240px] overflow-auto">
+      {/* The page scrolls once: the table grows with its rows and only
+          scrolls sideways when it is wider than the screen. A height cap
+          here made a second scrollbar inside the page, and a few pixels of
+          overflow was enough to show it. */}
+      <div className="min-h-[240px] overflow-x-auto">
         <table className="w-full border-collapse text-left">
           <thead className="sticky top-0 z-20">
             <tr className="border-b border-[#e2e2e2] bg-white [&>th]:sticky [&>th]:top-0 [&>th]:bg-white dark:border-[#17304a] dark:bg-[#071929] dark:[&>th]:bg-[#071929]">

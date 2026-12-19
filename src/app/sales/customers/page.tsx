@@ -712,8 +712,8 @@ export default function CustomersPage() {
             </div>
           ) : (
             <>
-              {/* The rows scroll under the heading rather than past it. */}
-              <div className="max-h-[calc(100vh-360px)] min-h-[260px] overflow-auto">
+              {/* The page scrolls once; the table only scrolls sideways. */}
+              <div className="min-h-[260px] overflow-x-auto">
                 <table
                   className={`w-full min-w-[900px] border-collapse text-left ${LIST_TABLE}`}
                 >

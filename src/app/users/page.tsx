@@ -826,7 +826,9 @@ export default function UserListPage() {
                 {u.location || "—"}
               </td>
 
-              <td className="px-4 py-3">
+              {/* A minimum width keeps a long name to two lines instead of
+                  three or four, which made the rows tall. */}
+              <td className="min-w-[9rem] px-4 py-3">
                 {reportsTo.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {reportsTo.map((m, i) => (
@@ -851,7 +853,7 @@ export default function UserListPage() {
                 {u.employee_id || "—"}
               </td>
 
-              <td className="px-4 py-3">
+              <td className="min-w-[9rem] px-4 py-3">
                 {userCompanies.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {userCompanies.map((c) => (
