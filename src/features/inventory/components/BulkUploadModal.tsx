@@ -151,6 +151,8 @@ export default function BulkUploadModal({
               One product per row, the same fields as the form. Serial number is
               optional. A row can carry several serial numbers separated by{" "}
               <strong>/</strong> or comma — each one is loaded as its own product.
+              ECP rate is needed unless the product type is ticked &quot;ECP rate
+              not needed&quot; in Masters; the template&apos;s Reference tab lists them.
               The Warehouse column says which of the company&apos;s stores the stock
               is in (blank: its main store).
             </p>

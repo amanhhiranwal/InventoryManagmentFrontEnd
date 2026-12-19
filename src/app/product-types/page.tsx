@@ -42,6 +42,7 @@ import {
   CategoryGroupModel,
 } from "@/features/inventory/api/inventory.api";
 import { CgSpinner } from "react-icons/cg";
+import StockTicks from "@/features/inventory/components/StockTicks";
 import { useShowThenRefresh } from "@/lib/requestMemory";
 
 interface ProductType {
@@ -53,6 +54,12 @@ interface ProductType {
   /** The companies the type is for; New Lead shows it for them. */
   company_ids?: string[];
   company_names?: string[];
+  /** The type's own ticks: Add Product needs no serial number / no ECP rate. */
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
+  /** What Add Product acts on: the type's tick or its group's. */
+  serial_optional?: boolean;
+  ecp_optional?: boolean;
 }
 
 const sameIds = (a: string[], b: string[]) => [...a].sort().join() === [...b].sort().join();
@@ -76,6 +83,8 @@ export default function ProductTypesPage() {
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [companyIds, setCompanyIds] = useState<string[]>([]);
+  const [serialNotRequired, setSerialNotRequired] = useState(false);
+  const [ecpNotRequired, setEcpNotRequired] = useState(false);
   /* Every company, for the super admin to give a type to. */
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
 
@@ -87,6 +96,8 @@ export default function ProductTypesPage() {
   const [editTypeCategory, setEditTypeCategory] = useState("");
   const [editTypeDescription, setEditTypeDescription] = useState("");
   const [editCompanyIds, setEditCompanyIds] = useState<string[]>([]);
+  const [editSerialNotRequired, setEditSerialNotRequired] = useState(false);
+  const [editEcpNotRequired, setEditEcpNotRequired] = useState(false);
   const [updatingType, setUpdatingType] = useState(false);
 
   // Delete modal state
@@ -161,12 +172,16 @@ export default function ProductTypesPage() {
         category,
         description: description.trim() || undefined,
         company_ids: companyIds,
+        serial_not_required: serialNotRequired,
+        ecp_not_required: ecpNotRequired,
       });
       addToast("Product Type created successfully!", "success");
       setName("");
       setCode("");
       setDescription("");
       setCompanyIds([]);
+      setSerialNotRequired(false);
+      setEcpNotRequired(false);
       setShowAddModal(false);
       fetchProductTypes();
     } catch (err: any) {
@@ -184,6 +199,8 @@ export default function ProductTypesPage() {
     setEditTypeCategory(pt.category);
     setEditTypeDescription(pt.description || "");
     setEditCompanyIds(pt.company_ids || []);
+    setEditSerialNotRequired(Boolean(pt.serial_not_required));
+    setEditEcpNotRequired(Boolean(pt.ecp_not_required));
     setShowEditTypeModal(true);
   };
 
@@ -203,6 +220,8 @@ export default function ProductTypesPage() {
         category: editTypeCategory.trim(),
         description: editTypeDescription.trim() || undefined,
         company_ids: editCompanyIds,
+        serial_not_required: editSerialNotRequired,
+        ecp_not_required: editEcpNotRequired,
       });
       addToast("Product Type updated successfully!", "success");
       setShowEditTypeModal(false);
@@ -340,6 +359,29 @@ export default function ProductTypesPage() {
                     <FiBox className="text-primary" />
                     <span>{t.name}</span>
                   </div>
+
+                  {/* Which things Add Product does not ask for on this type,
+                      and whether the type or its group said so. */}
+                  {(t.serial_optional || t.ecp_optional) && (
+                    <div className="mt-1.5 flex flex-wrap gap-1 pl-6">
+                      {t.serial_optional && (
+                        <span
+                          className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                          title={t.serial_not_required ? "Ticked on this type" : "Ticked on its category group"}
+                        >
+                          No serial number{t.serial_not_required ? "" : " (group)"}
+                        </span>
+                      )}
+                      {t.ecp_optional && (
+                        <span
+                          className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+                          title={t.ecp_not_required ? "Ticked on this type" : "Ticked on its category group"}
+                        >
+                          No ECP rate{t.ecp_not_required ? "" : " (group)"}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </td>
                 <td className="py-4 px-5">
                   <span className="inline-flex items-center rounded bg-primary-light/30 dark:bg-primary-light/5 text-primary px-2 py-0.5 text-xs font-semibold uppercase tracking-wider">
@@ -409,7 +451,7 @@ export default function ProductTypesPage() {
         isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         title="Add Product Type"
-        hasUnsavedChanges={name.trim() !== "" || code.trim() !== "" || category.trim() !== "" || description.trim() !== "" || companyIds.length > 0}
+        hasUnsavedChanges={name.trim() !== "" || code.trim() !== "" || category.trim() !== "" || description.trim() !== "" || companyIds.length > 0 || serialNotRequired || ecpNotRequired}
       >
         <form onSubmit={handleAdd} className="space-y-4">
           <Input
@@ -478,6 +520,14 @@ export default function ProductTypesPage() {
             />
           </div>
 
+          <StockTicks
+            serial={serialNotRequired}
+            ecp={ecpNotRequired}
+            onSerial={setSerialNotRequired}
+            onEcp={setEcpNotRequired}
+            subject="A product of this type"
+          />
+
           <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-[#0d2336]">
             <Button
               variant="outline"
@@ -502,7 +552,7 @@ export default function ProductTypesPage() {
             setTypeToEdit(null);
           }}
           title="Edit Product Type"
-          hasUnsavedChanges={editTypeName !== typeToEdit.name || editTypeCode !== typeToEdit.code || editTypeCategory !== typeToEdit.category || editTypeDescription !== (typeToEdit.description || "") || !sameIds(editCompanyIds, typeToEdit.company_ids || [])}
+          hasUnsavedChanges={editTypeName !== typeToEdit.name || editTypeCode !== typeToEdit.code || editTypeCategory !== typeToEdit.category || editTypeDescription !== (typeToEdit.description || "") || !sameIds(editCompanyIds, typeToEdit.company_ids || []) || editSerialNotRequired !== Boolean(typeToEdit.serial_not_required) || editEcpNotRequired !== Boolean(typeToEdit.ecp_not_required)}
         >
           <form onSubmit={handleUpdateType} className="space-y-4">
             <Input
@@ -570,6 +620,14 @@ export default function ProductTypesPage() {
                 onChange={(e) => setEditTypeDescription(e.target.value)}
               />
             </div>
+
+            <StockTicks
+              serial={editSerialNotRequired}
+              ecp={editEcpNotRequired}
+              onSerial={setEditSerialNotRequired}
+              onEcp={setEditEcpNotRequired}
+              subject="A product of this type"
+            />
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-[#0d2336]">
               <Button

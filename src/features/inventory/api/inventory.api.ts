@@ -213,6 +213,12 @@ export interface ProductTypeModel {
   code: string;
   category: string;
   description?: string;
+  /** The type's own ticks on Masters: no serial number / no ECP rate needed. */
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
+  /** What the Add and Edit Product forms act on: the type's tick or its group's. */
+  serial_optional?: boolean;
+  ecp_optional?: boolean;
 }
 
 export const getProductTypesApi = async (): Promise<ProductTypeModel[]> => {
@@ -227,6 +233,8 @@ export const createProductTypeApi = async (payload: {
   description?: string;
   /** The companies the type is for (New Lead shows it for them). */
   company_ids?: string[];
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
 }): Promise<ProductTypeModel> => {
   const { data } = await api.post("/api/v1/product-types/", payload);
   return data.data || data;
@@ -240,6 +248,9 @@ export interface CategoryGroupModel {
   id: string;
   name: string;
   code: string;
+  /** Ticks on Masters: products of this group's types need no serial number / no ECP rate. */
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
 }
 
 export const getCategoryGroupsApi = async (): Promise<CategoryGroupModel[]> => {
@@ -250,8 +261,19 @@ export const getCategoryGroupsApi = async (): Promise<CategoryGroupModel[]> => {
 export const createCategoryGroupApi = async (payload: {
   name: string;
   code: string;
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
 }): Promise<CategoryGroupModel> => {
   const { data } = await api.post("/api/v1/category-groups/", payload);
+  return data.data || data;
+};
+
+/** Sets the two ticks on a group; both are always sent. */
+export const updateCategoryGroupApi = async (
+  id: string,
+  payload: { serial_not_required: boolean; ecp_not_required: boolean },
+): Promise<CategoryGroupModel> => {
+  const { data } = await api.put(`/api/v1/category-groups/${id}`, payload);
   return data.data || data;
 };
 
@@ -309,6 +331,8 @@ export const updateProductTypeApi = async (id: string, payload: {
   category: string;
   description?: string;
   company_ids?: string[];
+  serial_not_required?: boolean;
+  ecp_not_required?: boolean;
 }): Promise<ProductTypeModel> => {
   const { data } = await api.put(`/api/v1/product-types/${id}`, payload);
   return data.data || data;
