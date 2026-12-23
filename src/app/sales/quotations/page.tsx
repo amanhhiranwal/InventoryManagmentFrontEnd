@@ -50,6 +50,7 @@ import {
 } from "@/features/pricing/LinePriceInputs";
 import {
   StoredAttachment,
+  asAttachments,
   uploadAttachments,
 } from "@/features/attachments/attachments.api";
 import { formatPercent, sellingPriceFor } from "@/features/pricing/lineMath";
@@ -126,7 +127,6 @@ import {
   quotationStatusLabel,
   QUOTATION_STATUS,
   type QuotationAddress,
-  type QuotationAttachment,
   type QuotationItem,
   type QuotationModel,
   type QuotationSender,
@@ -1266,13 +1266,10 @@ export default function QuotationPage() {
             : saved.advance_percent,
         );
 
-        setAttachments(
-          (saved.attachments || []).map((file: QuotationAttachment) => ({
-            name: file.name,
-            size: file.size || 0,
-            type: file.type || "",
-          })),
-        );
+        /* Kept whole, including the key the file is stored under. Reduced
+           to a name, size and type, saving the proposal wrote the key away
+           and the file could no longer be opened or sent. */
+        setAttachments(asAttachments(saved.attachments));
 
         setTerms(saved.terms?.length ? saved.terms : DEFAULT_TERMS);
         setEditingTerm(null);

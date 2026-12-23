@@ -86,6 +86,7 @@ import { sendSalesOrderForApproval } from "@/features/salesOrders/sendForApprova
 import {
   ATTACHMENT_ACCEPT,
   StoredAttachment,
+  asAttachments,
   uploadAttachments,
 } from "@/features/attachments/attachments.api";
 import { useAttachmentPreview } from "@/features/attachments/AttachmentList";
@@ -1320,6 +1321,11 @@ export default function OrdersListPage() {
         setTermsLocked(
           String(saved.status || "").toUpperCase() !== SALES_ORDER_STATUS.DRAFT,
         );
+
+        /* The files already on the order. Left out, the list stays empty
+           and saving sends it that way, which erases every attachment the
+           order had - including the dispatch documents. */
+        setAttachments(asAttachments(saved.attachments));
 
         setEditingOrderId(saved.id);
         setEditingOrderStatus(String(saved.status || ""));

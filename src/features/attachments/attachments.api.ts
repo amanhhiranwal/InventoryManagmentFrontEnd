@@ -24,6 +24,11 @@ export interface StoredAttachment {
   /** Which document field it was uploaded for ("gst", "pan", "coi"), so it
    *  shows in that field's slot. Absent on files attached any other way. */
   doc?: string;
+  /** Which dispatch document it is ("invoice_copy", ...), set by the
+   *  fulfilment desk on a sales order. Carried through so a form that
+   *  loads and saves the list does not turn it into an anonymous file. */
+  kind?: string;
+  label?: string;
 }
 
 /** Older records hold a bare filename, or metadata with no key. Both read
@@ -39,6 +44,8 @@ export function asAttachment(
     type: value?.type,
     key: value?.key,
     ...(value?.doc ? { doc: value.doc } : {}),
+    ...(value?.kind ? { kind: value.kind } : {}),
+    ...(value?.label ? { label: value.label } : {}),
   };
 }
 
