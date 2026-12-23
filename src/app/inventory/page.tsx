@@ -748,10 +748,21 @@ export default function InventoryPage() {
     }
   };
 
+  /* What Masters says the chosen product type needs: ticked on the type or
+     on its category group, a product can be saved without a serial number,
+     or without an ECP rate. Unticked is how every type behaved before. */
+  const chosenType = productTypes.find((t) => t.code === selectedTypeCode);
+  const serialOptional = Boolean(chosenType?.serial_optional);
+  const ecpOptional = Boolean(chosenType?.ecp_optional);
+
+  const chosenEditType = productTypes.find((t) => t.code === editSelectedTypeCode);
+  const editSerialOptional = Boolean(chosenEditType?.serial_optional);
+  const editEcpOptional = Boolean(chosenEditType?.ecp_optional);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !serialNumber.trim()) {
-      addToast("Name and Serial Number are required.", "warning");
+    if (!name.trim() || (!serialOptional && !serialNumber.trim())) {
+      addToast(serialOptional ? "Product Name is required." : "Name and Serial Number are required.", "warning");
       return;
     }
 
@@ -763,11 +774,12 @@ export default function InventoryPage() {
       return;
     }
 
-    const rateVal = parseFloat(rate) ?? -1;
+    /* Left blank where the type does not need one, the rate is nothing. */
+    const rateVal = ecpOptional && rate.trim() === "" ? 0 : parseFloat(rate) ?? -1;
     const instockVal = parseFloat(instock) ?? -1;
     const caseSizeVal = parseFloat(caseSize) ?? -1;
 
-    if (rate.trim() === "" || rateVal < 0) {
+    if ((rate.trim() === "" && !ecpOptional) || rateVal < 0) {
       addToast("The ECP rate is required and must be 0 or greater.", "warning");
       return;
     }
@@ -780,9 +792,13 @@ export default function InventoryPage() {
       return;
     }
 
-    /* Every unit carries its own serial: the count is how many were typed. */
+    /* Every unit carries its own serial: the count is how many were typed.
+       Where serials are not needed and none are typed, the count stands on
+       its own - there is nothing to match it to. */
     const typedSerials = splitSerials(serialNumber);
-    const createMismatch = serialMismatch(instockVal, typedSerials.length);
+    const createMismatch = serialOptional && typedSerials.length === 0
+      ? null
+      : serialMismatch(instockVal, typedSerials.length);
     if (createMismatch) {
       addToast(createMismatch, "warning");
       return;
@@ -879,11 +895,11 @@ export default function InventoryPage() {
       return;
     }
 
-    const rateVal = parseFloat(editRate) ?? -1;
+    const rateVal = editEcpOptional && editRate.trim() === "" ? 0 : parseFloat(editRate) ?? -1;
     const instockVal = parseFloat(editInstock) ?? -1;
     const caseSizeVal = parseFloat(editCaseSize) ?? -1;
 
-    if (editRate.trim() === "" || rateVal < 0) {
+    if ((editRate.trim() === "" && !editEcpOptional) || rateVal < 0) {
       addToast("The ECP rate is required and must be 0 or greater.", "warning");
       return;
     }
@@ -896,7 +912,18 @@ export default function InventoryPage() {
       return;
     }
 
-    const editMismatch = serialMismatch(instockVal, editSerials.length);
+    /* A product of a type that needs no serials, which has none and is
+       given none, is not serialised: its count stands on its own, and the
+       list is left out of the save so the server keeps that count. A
+       product that had serials and loses them all is not this case. */
+    const hadSerials = itemToEdit.serial_numbers?.length
+      ? itemToEdit.serial_numbers.length
+      : itemToEdit.serial_number
+        ? 1
+        : 0;
+    const unserialised = editSerialOptional && editSerials.length === 0 && hadSerials === 0;
+
+    const editMismatch = unserialised ? null : serialMismatch(instockVal, editSerials.length);
     if (editMismatch) {
       addToast(editMismatch, "warning");
       return;
@@ -936,7 +963,7 @@ export default function InventoryPage() {
         serial_number: editSerials[0] || "",
         /* The whole list: serials left out are removed, new ones added.
            In Stock above is the product's total across them. */
-        serial_numbers: editSerials,
+        ...(unserialised ? {} : { serial_numbers: editSerials }),
         product_type_code: editSelectedTypeCode,
         category: typeDetails.category,
         attributes: mergedEditAttributes,
@@ -1708,18 +1735,23 @@ export default function InventoryPage() {
 
               <div className="space-y-1">
                 <Input
-                  label="Hardware Serial Number(s) *"
-                  required
+                  label={serialOptional ? "Hardware Serial Number(s)" : "Hardware Serial Number(s) *"}
+                  required={!serialOptional}
                   placeholder="e.g. SN-001 or several separated by / or comma"
                   value={serialNumber}
                   onChange={(e) => {
                     setSerialNumber(e.target.value);
-                    /* One unit per serial: the count follows what is typed. */
-                    setInstock(String(splitSerials(e.target.value).length));
+                    /* One unit per serial: the count follows what is typed -
+                       but not when serials are not needed and none are
+                       typed, where the count is the person's own. */
+                    const typed = splitSerials(e.target.value).length;
+                    if (!(serialOptional && typed === 0)) setInstock(String(typed));
                   }}
                 />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Multiple serial numbers for this product can be separated by / or commas.
+                  {serialOptional
+                    ? "Not needed for this product type: leave it blank if there are none, and set In-Stock yourself. Several can be separated by / or commas."
+                    : "Multiple serial numbers for this product can be separated by / or commas."}
                 </p>
               </div>
 
@@ -1828,10 +1860,10 @@ export default function InventoryPage() {
                   quoting nothing. */}
               <div className="grid grid-cols-2 gap-3.5">
                 <Input
-                  label="ECP Rate (End Customer Price) *"
-                  required
+                  label={ecpOptional ? "ECP Rate (End Customer Price)" : "ECP Rate (End Customer Price) *"}
+                  required={!ecpOptional}
                   type="number"
-                  placeholder="e.g. 450"
+                  placeholder={ecpOptional ? "Not needed for this product type" : "e.g. 450"}
                   value={rate}
                   onChange={(e) => setRate(e.target.value)}
                 />
@@ -2053,6 +2085,7 @@ export default function InventoryPage() {
                 </div>
 
                 <SerialListEditor
+                  notNeeded={editSerialOptional && !(itemToEdit.serial_numbers?.length || itemToEdit.serial_number)}
                   serials={editSerials}
                   onChange={(next) => {
                     setEditSerials(next);
@@ -2156,10 +2189,10 @@ export default function InventoryPage() {
                 {/* The two price lists together, as on the add form. */}
                 <div className="grid grid-cols-2 gap-3.5">
                   <Input
-                    label="ECP Rate (End Customer Price) *"
-                    required
+                    label={editEcpOptional ? "ECP Rate (End Customer Price)" : "ECP Rate (End Customer Price) *"}
+                    required={!editEcpOptional}
                     type="number"
-                    placeholder="e.g. 450"
+                    placeholder={editEcpOptional ? "Not needed for this product type" : "e.g. 450"}
                     value={editRate}
                     onChange={(e) => setEditRate(e.target.value)}
                   />
@@ -2372,9 +2405,12 @@ export default function InventoryPage() {
 function SerialListEditor({
   serials,
   onChange,
+  notNeeded = false,
 }: {
   serials: string[];
   onChange: (next: string[]) => void;
+  /** The product has no serials and its type does not need any (set on Masters). */
+  notNeeded?: boolean;
 }) {
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState("");
@@ -2439,7 +2475,9 @@ function SerialListEditor({
       <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-100 bg-slate-50/60 p-2 dark:border-[#0d2336] dark:bg-[#071929]/40">
         {serials.length === 0 ? (
           <p className="py-1 text-[10px] italic text-slate-400">
-            No serial numbers. Saving keeps the product at 0 in stock.
+            {notNeeded
+              ? "No serial numbers: this product type does not need them. In-Stock stands on its own."
+              : "No serial numbers. Saving keeps the product at 0 in stock."}
           </p>
         ) : shown.length === 0 ? (
           <p className="py-1 text-[10px] italic text-slate-400">
@@ -2468,8 +2506,9 @@ function SerialListEditor({
       </div>
 
       <p className="text-[10px] text-slate-400">
-        One unit per serial: In-Stock is set to the number of serials whenever the list
-        changes, and must match it to save. Serials you remove are recorded on Stock Out.
+        {notNeeded && serials.length === 0
+          ? "Serial numbers are optional for this product type. If you add some, In-Stock follows the list: one unit per serial."
+          : "One unit per serial: In-Stock is set to the number of serials whenever the list changes, and must match it to save. Serials you remove are recorded on Stock Out."}
       </p>
 
       {notice && <p className="text-[10px] font-medium text-amber-600">{notice}</p>}
