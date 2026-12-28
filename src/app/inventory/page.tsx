@@ -25,12 +25,6 @@ import Modal from "@/components/ui/Modal";
 import Switch from "@/components/ui/Switch";
 import api from "@/lib/axios";
 import { useUIStore } from "@/lib/store/ui.store";
-import {
-  useWarrantyTerms,
-  type ProductWarrantyRates,
-} from "@/features/pricing/warrantyTerms";
-import WarrantyRatesPanel from "@/features/pricing/WarrantyRatesPanel";
-import { useAuthStore } from "@/features/auth/store/auth.store";
 import { hasPermission } from "@/features/auth/utils/permissions";
 import BulkUploadModal from "@/features/inventory/components/BulkUploadModal";
 import ProductWarehouseStock, {
@@ -95,19 +89,6 @@ function splitSerials(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Warranty rates ({term: {rate, mode}}) as text: "4 Years: 10% · 5 Years: ₹500". */
-function warrantyRatesText(value: unknown): string {
-  if (!value || typeof value !== "object") return "None set";
-  const parts = Object.entries(value as Record<string, { rate?: number; mode?: string }>)
-    .filter(([, entry]) => entry && Number(entry.rate) > 0)
-    .map(([term, entry]) =>
-      entry.mode === "AMOUNT"
-        ? `${term}: ₹${Number(entry.rate).toLocaleString("en-IN")}`
-        : `${term}: ${Number(entry.rate)}%`,
-    );
-  return parts.length ? parts.join(" · ") : "None set";
-}
-
 /** The catalogue as a spreadsheet: what a stock take is done against. */
 const INVENTORY_COLUMNS: ExportColumn<InventoryItem>[] = [
   { header: "Model Number", value: (item) => String(item.attributes?.model_number ?? "") },
@@ -145,47 +126,6 @@ const INVENTORY_COLUMNS: ExportColumn<InventoryItem>[] = [
 
 export default function InventoryPage() {
   const { addToast } = useUIStore();
-
-  /* The lengths come from Masters; what each costs on this product is
-     held here and saved onto the product record.
-
-     Only a super admin may move those figures. The warehouse maintains
-     products - counts, codes, case sizes - and what cover costs is a
-     commercial decision that happens to live on the same record, so it is
-     shown to everyone and editable by the people who hold Masters. The
-     API enforces the same rule; this only keeps the screen honest about
-     it. */
-  const superAdmin = useAuthStore(
-    (state) => state.user?.is_super_admin === true,
-  );
-
-  const { terms: warrantyTerms } = useWarrantyTerms();
-
-  const [warrantyRates, setWarrantyRates] = useState<ProductWarrantyRates>({});
-
-  /** Sets one term's rate or unit, dropping it when the figure is cleared. */
-  const setWarrantyRate = (
-    name: string,
-    patch: { rate?: string; mode?: string },
-  ) => {
-    setWarrantyRates((current) => {
-      const existing = current[name] || { mode: "PERCENT" as const, rate: 0 };
-
-      const next = {
-        mode: (patch.mode ?? existing.mode) as "PERCENT" | "AMOUNT",
-        rate: patch.rate === undefined ? existing.rate : Number(patch.rate) || 0,
-      };
-
-      /* A term with no figure is not offered on this product, which is a
-         different thing from one offered at nothing. */
-      if (!next.rate) {
-        const { [name]: _dropped, ...rest } = current;
-        return rest;
-      }
-
-      return { ...current, [name]: next };
-    });
-  };
 
   const [productTypes, setProductTypes] = useState<ProductTypeModel[]>([]);
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -719,11 +659,6 @@ export default function InventoryPage() {
     setEditCaseSize(item.attributes?.case_size?.toString() || "");
     setEditHsnCode(item.attributes?.hsn_code?.toString() || "");
 
-    /* What this product charges for each term, as saved. */
-    setWarrantyRates(
-      (item.attributes?.warranty_rates as ProductWarrantyRates) || {},
-    );
-
     setEditDynamicValues(item.attributes || {});
     setShowEditModal(true);
   };
@@ -838,7 +773,6 @@ export default function InventoryPage() {
         stock: instockVal,
         case_size: caseSizeVal,
         hsn_code: hsnCode.trim(),
-        warranty_rates: warrantyRates,
       };
 
       await createInventoryItemApi({
@@ -866,7 +800,6 @@ export default function InventoryPage() {
       setInstock("");
       setCaseSize("");
       setHsnCode("");
-      setWarrantyRates({});
       setDynamicValues({});
       setImageBase64(null);
       setShowCreateModal(false);
@@ -955,7 +888,6 @@ export default function InventoryPage() {
         stock: instockVal,
         case_size: caseSizeVal,
         hsn_code: editHsnCode.trim(),
-        warranty_rates: warrantyRates,
       };
 
       await updateInventoryItemApi(itemToEdit._id, {
@@ -1567,7 +1499,7 @@ export default function InventoryPage() {
                 {itemView.attributes && Object.keys(itemView.attributes).length > 0 ? (
                   <div className="grid grid-cols-2 gap-3 bg-slate-50 dark:bg-[#071929]/40 border border-slate-100 dark:border-[#0d2336] rounded-xl p-4 text-xs">
                     {Object.entries(itemView.attributes).map(([key, value]) => {
-                      if (["rate", "rate_per_unit", "unit", "instock", "stock", "case_size"].includes(key)) return null;
+                      if (["rate", "rate_per_unit", "unit", "instock", "stock", "case_size", "warranty_rates"].includes(key)) return null;
                       return (
                         <div key={key} className="flex flex-col gap-0.5">
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{key.replace(/_/g, " ")}</span>
@@ -1576,11 +1508,9 @@ export default function InventoryPage() {
                               ? value
                                 ? "Enabled"
                                 : "Disabled"
-                              : key === "warranty_rates"
-                                ? warrantyRatesText(value)
-                                : value !== null && typeof value === "object"
-                                  ? JSON.stringify(value)
-                                  : String(value ?? "")}
+                              : value !== null && typeof value === "object"
+                                ? JSON.stringify(value)
+                                : String(value ?? "")}
                           </span>
                         </div>
                       );
@@ -1928,13 +1858,6 @@ export default function InventoryPage() {
                 />
               </div>
 
-              <WarrantyRatesPanel
-                terms={warrantyTerms}
-                rates={warrantyRates}
-                onChange={setWarrantyRate}
-                editable={superAdmin}
-              />
-
               <ProductWarehouseStock
                 mode="create"
                 productCompanyId={companyId}
@@ -2252,13 +2175,6 @@ export default function InventoryPage() {
                     onChange={(e) => setEditHsnCode(e.target.value)}
                   />
                 </div>
-
-                <WarrantyRatesPanel
-                  terms={warrantyTerms}
-                  rates={warrantyRates}
-                  onChange={setWarrantyRate}
-                  editable={superAdmin}
-                />
 
                 <ProductWarehouseStock
                   mode="edit"
