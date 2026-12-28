@@ -54,11 +54,7 @@ import {
   LineSellingPriceInput,
 } from "@/features/pricing/LinePriceInputs";
 import { formatPercent, rebaseLinePrice, type LinePrice } from "@/features/pricing/lineMath";
-import {
-  upliftFor,
-  useWarrantyRates,
-  useWarrantyTerms,
-} from "@/features/pricing/warrantyTerms";
+import { useWarrantyTerms } from "@/features/pricing/warrantyTerms";
 import {
   getNextOrderNumberApi,
   SALES_ORDER_STATUS,
@@ -571,14 +567,10 @@ export default function OrdersListPage() {
      way to quote an exempt supply or a 28% line. */
   const [gstPercent, setGstPercent] = useState(ORDER_GST_PERCENT);
 
-  /* Offered against each line. Only the choice travels with the document;
-     what the cover costs is settled on the server against Masters. */
+  /* Offered against each line as a label. Cover is priced as a line of its
+     own, from Masters, so picking a term here changes no figure. */
   const { terms: warrantyTerms, standard: defaultWarrantyTerm } =
     useWarrantyTerms();
-
-  /* What each product charges for each term, so the running total moves
-     as a term is picked rather than only once the order is saved. */
-  const warrantyRates = useWarrantyRates();
 
   const [rawSelected, setSelectedProducts] = useState<SelectedProduct[]>(
     [],
@@ -2165,25 +2157,13 @@ export default function OrdersListPage() {
      them. */
   const assignedUserDisplay = newOrder.assignedTo.trim() || "Not Assigned";
 
-  /* Extended cover is part of the line, as it is on the server: the
-     figure on screen has to be the figure the order will carry. */
-  const lineWithCover = (item: SelectedProduct) =>
-    item.price * item.quantity +
-    upliftFor(
-      warrantyRates,
-      productSku(item.id),
-      item.warrantyTerm,
-      item.price,
-      item.quantity,
-    );
-
   const orderSubtotal = selectedProducts.reduce(
-    (sum, item) => sum + lineWithCover(item),
+    (sum, item) => sum + item.price * item.quantity,
     0,
   );
 
   const orderLineDiscount = selectedProducts.reduce(
-    (sum, item) => sum + lineWithCover(item) * (item.discount / 100),
+    (sum, item) => sum + item.price * item.quantity * (item.discount / 100),
     0,
   );
 
