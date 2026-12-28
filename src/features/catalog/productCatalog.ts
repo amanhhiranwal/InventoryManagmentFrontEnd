@@ -33,7 +33,11 @@ export interface CatalogProduct {
       not that it is free — a document written at DTP keeps the end
       customer rate and says so rather than quoting nothing. */
   dtp?: number;
-  available: number;
+  /** Units on the shelf. Only set when the server sent stock, which it does
+      for the CEO, the Founder and a super admin on the sales order page;
+      everywhere else it is undefined, and a picker shows no count and puts
+      no limit on the product. */
+  available?: number;
   /** HSN for goods, SAC for a service. Every line of a GST invoice has to
       carry one, so it travels with the product rather than being typed
       onto each document. */

@@ -13,6 +13,12 @@
  * per model, across every company, since a salesperson quotes whatever
  * the business holds. The model number is the line's SKU: it is what the
  * production desk matches serials against and what the server prices by.
+ *
+ * Stock is not part of that unless the server sends it. It does so only for
+ * the CEO, the Founder and a super admin, and only when the sales order
+ * page asks (``purpose`` "order"); on the opportunity and the proposal, and
+ * for everybody else, products come with their rates alone and any of them
+ * can be picked.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -62,7 +68,10 @@ const displayName = (name: string, model: string) => {
   return extra ? `${name} (${extra})` : name;
 };
 
-const toProduct = (item: PickerProduct): CatalogProduct => {
+const toProduct = (
+  item: PickerProduct,
+  stockVisible: boolean,
+): CatalogProduct => {
   const model = String(item.model_number || "").trim();
   const name = String(item.name || "").trim();
 
@@ -75,7 +84,7 @@ const toProduct = (item: PickerProduct): CatalogProduct => {
       "Other",
     price: number(item.rate),
     dtp: number(item.dtp_rate),
-    available: number(item.instock),
+    available: stockVisible ? number(item.instock) : undefined,
     hsn: String(item.hsn_code || "").trim(),
   };
 };
@@ -83,9 +92,14 @@ const toProduct = (item: PickerProduct): CatalogProduct => {
 /**
  * Read once, the first time ``open`` is true - the picker opening - so a
  * page that never adds a product never downloads the inventory.
+ *
+ * ``purpose`` is "order" on the sales order page alone, which is the only
+ * place stock is ever offered. ``stockVisible`` in the result says whether
+ * the server sent it.
  */
-export function useInventoryCatalog(open: boolean) {
+export function useInventoryCatalog(open: boolean, purpose?: "order") {
   const [products, setProducts] = useState<CatalogProduct[]>([]);
+  const [stockVisible, setStockVisible] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wanted, setWanted] = useState(false);
@@ -97,9 +111,12 @@ export function useInventoryCatalog(open: boolean) {
 
     let live = true;
 
-    getPickerCatalogueApi()
-      .then((items) => {
-        if (live) setProducts(items.map(toProduct));
+    getPickerCatalogueApi(purpose)
+      .then(({ products: items, stockVisible: shown }) => {
+        if (!live) return;
+
+        setStockVisible(shown);
+        setProducts(items.map((item) => toProduct(item, shown)));
       })
       .catch((failure) => {
         console.error(failure);
@@ -117,7 +134,7 @@ export function useInventoryCatalog(open: boolean) {
     return () => {
       live = false;
     };
-  }, [wanted]);
+  }, [wanted, purpose]);
 
   /* The extended warranty terms from Masters, offered after the products
      as items of their own. The standard term is included in the price, so
@@ -155,7 +172,7 @@ export function useInventoryCatalog(open: boolean) {
     [offered],
   );
 
-  return { products: offered, categories, loading, error };
+  return { products: offered, categories, loading, error, stockVisible };
 }
 
 /** What the picker says while the list loads or fails to. An empty list

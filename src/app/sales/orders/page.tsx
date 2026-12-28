@@ -222,7 +222,9 @@ interface Product {
   name: string;
   category: string;
   price: number;
-  available: number;
+  /** Set only when the server sent stock - the CEO, the Founder and a super
+      admin see it here; nobody else is told how many there are. */
+  available?: number;
   hsn?: string;
   /** A warranty term sold as its own line, not stock. */
   service?: boolean;
@@ -550,7 +552,10 @@ export default function OrdersListPage() {
 
   /* Loaded while the form is open, not only once the picker opens: a
      change of customer type re-prices the lines from it. */
-  const catalog = useInventoryCatalog(showProductModal || showCreateOrder);
+  const catalog = useInventoryCatalog(
+    showProductModal || showCreateOrder,
+    "order",
+  );
 
   /* Summary charges. These inputs previously had defaultValue={0} and were
      bound to nothing, so anything entered was discarded and never reached
@@ -1720,6 +1725,16 @@ export default function OrdersListPage() {
   }, [catalog.products, productSearch, productCategory]);
 
   const pickerNotice = catalogNotice(catalog);
+
+  /* What the shelf holds of a picked product. Known only when the server
+     sent stock, which it does for the CEO, the Founder and a super admin;
+     for everyone else this is undefined and nothing about stock is shown
+     or limited. */
+  const heldInStock = (id: string): number | undefined =>
+    catalog.stockVisible
+      ? catalog.products.find((entry) => entry.id === id && !entry.service)
+          ?.available
+      : undefined;
 
   const toggleProduct = (product: Product) => {
     setSelectedProducts((current) => {
@@ -3831,15 +3846,26 @@ export default function OrdersListPage() {
                          so a line could go on an order at Rs 0.00 or
                          against stock that is not there. An item
                          already picked stays clickable so it can be
-                         taken off again. */
+                         taken off again.
+                         The stock rule is for those who are shown stock
+                         (the CEO, the Founder, a super admin). Everyone
+                         else is not told how many there are, so nothing
+                         can be locked on a number they cannot see: any
+                         product can be picked, and production holds the
+                         order until every unit has a serial number. */
                       /* A warranty item goes with products on its term. */
                       const uncovered =
                         Boolean(product.service) &&
                         coverFor(warrantyCover, product.id) <= 0;
 
+                      const outOfStock =
+                        catalog.stockVisible &&
+                        !product.service &&
+                        Number(product.available) <= 0;
+
                       const unavailable =
                         !checked &&
-                        (!product.service && Number(product.available) <= 0 ||
+                        (outOfStock ||
                           rateFor(product, priceBasis) <= 0 ||
                           uncovered);
 
@@ -3850,7 +3876,7 @@ export default function OrdersListPage() {
                           disabled={unavailable}
                           title={
                             unavailable
-                              ? !product.service && Number(product.available) <= 0
+                              ? outOfStock
                                 ? "Out of stock"
                                 : rateFor(product, priceBasis) <= 0
                                   ? "This product has no price set"
@@ -3917,13 +3943,17 @@ export default function OrdersListPage() {
                                   )}
                                 </span>
 
-                                <span className="text-slate-300">•</span>
+                                {(product.service || catalog.stockVisible) && (
+                                  <>
+                                    <span className="text-slate-300">•</span>
 
-                                <span className="text-[10px] text-slate-500">
-                                  {product.service
-                                    ? warrantyCaption(product.id, warrantyCover)
-                                    : `${product.available} available`}
-                                </span>
+                                    <span className="text-[10px] text-slate-500">
+                                      {product.service
+                                        ? warrantyCaption(product.id, warrantyCover)
+                                        : `${product.available} available`}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -4022,6 +4052,25 @@ export default function OrdersListPage() {
                               </button>
                             </div>
                           </div>
+
+                          {/* What the shelf holds beside what is being
+                              ordered - for the CEO, the Founder and a super
+                              admin only. A note, not a limit: more can be
+                              ordered than is on the shelf. */}
+                          {heldInStock(item.id) !== undefined && (
+                            <p
+                              className={`mt-2 text-[10px] ${
+                                item.quantity > Number(heldInStock(item.id))
+                                  ? "font-medium text-amber-600"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {heldInStock(item.id)} available · {item.quantity}{" "}
+                              ordered
+                              {item.quantity > Number(heldInStock(item.id)) &&
+                                ` · ${item.quantity - Number(heldInStock(item.id))} more than in stock`}
+                            </p>
+                          )}
 
                           <div className="grid grid-cols-6 gap-2 mt-3">
                             <div>

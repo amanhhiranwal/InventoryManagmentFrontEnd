@@ -3741,21 +3741,20 @@ function ProductPickerModal({
             {products.map((product) => {
               const checked = picked.some((item) => item.productId === product.id);
 
-              /* Nothing to sell, or no price to sell it at. Both read as
-                 ordinary selectable rows before, so a line could be put
-                 on a proposal at Rs 0.00 or against stock that is not
-                 there - and the first anybody heard of it was the
-                 customer's copy. An item already picked stays clickable
-                 so it can be taken off again. */
+              /* No price to sell it at. Reads as an ordinary selectable
+                 row otherwise, so a line could be put on a proposal at
+                 Rs 0.00 - and the first anybody heard of it was the
+                 customer's copy. Stock plays no part: a proposal is
+                 picked without it, and any product can be added. An item
+                 already picked stays clickable so it can be taken off
+                 again. */
               /* A warranty item goes with products on its term. */
               const uncovered =
                 Boolean(product.service) && coverFor(warrantyCover, product.id) <= 0;
 
               const unavailable =
                 !checked &&
-                (!product.service && Number(product.available) <= 0 ||
-                  rateFor(product, priceBasis) <= 0 ||
-                  uncovered);
+                (rateFor(product, priceBasis) <= 0 || uncovered);
 
               return (
                 <button
@@ -3764,11 +3763,9 @@ function ProductPickerModal({
                   disabled={unavailable}
                   title={
                     unavailable
-                      ? !product.service && Number(product.available) <= 0
-                        ? "Out of stock"
-                        : rateFor(product, priceBasis) <= 0
-                          ? "This product has no price set"
-                          : `Set a product's Warranty to ${warrantyTermOfSku(product.id)} first`
+                      ? rateFor(product, priceBasis) <= 0
+                        ? "This product has no price set"
+                        : `Set a product's Warranty to ${warrantyTermOfSku(product.id)} first`
                       : undefined
                   }
                   onClick={() => onToggle(product)}
@@ -3811,10 +3808,9 @@ function ProductPickerModal({
                           <span className="font-medium text-amber-600">
                             Price not set
                           </span>
-                        )}{" "}
-                        · {product.service
-                          ? warrantyCaption(product.id, warrantyCover)
-                          : `${product.available} available`}
+                        )}
+                        {product.service &&
+                          ` · ${warrantyCaption(product.id, warrantyCover)}`}
                         {missingDtp(product, priceBasis) && (
                           <span className="ml-1 font-medium text-amber-600">
                             · no DTP set, end customer price shown

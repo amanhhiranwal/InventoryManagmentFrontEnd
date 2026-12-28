@@ -401,12 +401,32 @@ export interface PickerProduct {
   rate: number;
   dtp_rate: number;
   hsn_code: string;
-  instock: number;
+  /** How many are on the shelf. Only there when the server says this person
+      may be shown stock - the CEO, the Founder and a super admin, on the
+      sales order page - and absent otherwise, not zero. */
+  instock?: number;
+}
+
+export interface PickerCatalogue {
+  products: PickerProduct[];
+  /** Whether the server sent stock with the products. Read from the reply,
+      not worked out from the role: the server is what decides. */
+  stockVisible: boolean;
 }
 
 /** Every company's products, one row per model - not narrowed to the
-    caller's companies, unlike the Inventory page. */
-export const getPickerCatalogueApi = async (): Promise<PickerProduct[]> => {
-  const { data } = await api.get("/api/v1/inventory/catalogue");
-  return data.data || [];
+    caller's companies, unlike the Inventory page. Stock comes only for
+    ``purpose: "order"`` (the sales order page) and only to the people the
+    server allows it. */
+export const getPickerCatalogueApi = async (
+  purpose?: "order",
+): Promise<PickerCatalogue> => {
+  const { data } = await api.get("/api/v1/inventory/catalogue", {
+    params: purpose ? { purpose } : undefined,
+  });
+
+  return {
+    products: data.data || [],
+    stockVisible: data.stock_visible === true,
+  };
 };
