@@ -999,6 +999,9 @@ export default function SalesOrderDetailPage() {
                     <th className="px-3 py-2.5">Product</th>
                     <th className="px-3 py-2.5">Model / Variant</th>
                     <th className="px-3 py-2.5">Qty</th>
+                    {order.stock_visible && (
+                      <th className="px-3 py-2.5">In Stock</th>
+                    )}
                     <th className="px-3 py-2.5">Discount</th>
                     <th className="px-3 py-2.5">Tax</th>
                     <th className="px-3 py-2.5 text-right">Unit Price</th>
@@ -1010,7 +1013,7 @@ export default function SalesOrderDetailPage() {
                   {items.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={order.stock_visible ? 8 : 7}
                         className="py-10 text-center text-xs text-slate-400"
                       >
                         No products on this order.
@@ -1086,6 +1089,37 @@ export default function SalesOrderDetailPage() {
                               </button>
                             </div>
                           </td>
+
+                          {/* What the shelf holds against this line - the CEO,
+                              the Founder and a super admin only. A line with
+                              no product behind it (a warranty, a typed line)
+                              has no shelf. */}
+                          {order.stock_visible && (
+                            <td className="px-3 py-3 text-[11px]">
+                              {order.stock_unread ? (
+                                <span
+                                  className="text-slate-400"
+                                  title="Stock could not be read just now."
+                                >
+                                  n/a
+                                </span>
+                              ) : item.instock === undefined ? (
+                                <span className="text-slate-400">-</span>
+                              ) : (
+                                <>
+                                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                                    {item.instock}
+                                  </span>
+
+                                  {item.instock < totals.quantity && (
+                                    <p className="text-[9px] text-rose-600 dark:text-rose-400">
+                                      short by {totals.quantity - item.instock}
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                            </td>
+                          )}
 
                           <td className="px-3 py-3">
                             <PercentCell
