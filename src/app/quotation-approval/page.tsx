@@ -1,316 +1,235 @@
 "use client";
 
 /**
- * Quotation Approval bands.
+ * Sales Order Approval, under Masters.
  *
- * Who may sign off how much discount. A salesperson applies a discount and
- * it travels up until it reaches someone whose ceiling covers it, so the
- * ceilings have to climb and the last band has to be open - otherwise a
- * big enough discount would have nobody who could approve it.
+ * Who signs a sales order follows from the advance payment in its payment
+ * terms, and from nothing else - not the customer type, not the discount.
+ * Two lists of approvers, each in the order they sign: one for an order
+ * that asks for an advance (more than 0%), one for an order that asks for
+ * none. Out of the box they are the AVP then the CEO, and the Founder.
  *
- * Super admin only, like the rest of Masters.
+ * A change applies to orders sent for approval afterwards; one already in
+ * approval keeps the chain it was given. Reading and saving both need
+ * sales_approval.manage (Roles & Access; a super admin always has it): the
+ * server refuses anyone else, so a page that has loaded is one this person
+ * may edit. The server checks every approver again on save.
  */
 
-import { useCallback, useEffect, useState } from "react";
-import { CgSpinner } from "react-icons/cg";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FiArrowLeft, FiArrowRight, FiX } from "react-icons/fi";
 
+import { ListPage } from "@/components/crm/ListPageShell";
+import Button from "@/components/ui/Button";
 import PageHeader from "@/components/ui/PageHeader";
-import { ListPage, PrimaryAction } from "@/components/crm/ListPageShell";
-import { LuPercent, LuPlus, LuSave, LuTrash2 } from "react-icons/lu";
-
-import { useAuthStore } from "@/features/auth/store/auth.store";
-import { useUIStore } from "@/lib/store/ui.store";
 import {
-  getApprovalMatrixApi,
-  saveApprovalMatrixApi,
+  getApprovalRulesApi,
+  saveApprovalRulesApi,
+  type ApprovalRuleKey,
+  type ApprovalRules,
 } from "@/features/approvals/api/approvals.api";
+import { errorDetail } from "@/features/procurement/api/procurement.api";
+import {
+  ErrorState,
+  INPUT,
+  LABEL,
+  Loading,
+} from "@/features/procurement/components/shared";
+import { useUIStore } from "@/lib/store/ui.store";
 
-interface Row {
-  role: string;
-  to_percent: number | null;
-}
+type Draft = Record<ApprovalRuleKey, string[]>;
 
-const INPUT =
-  "h-10 rounded-xl border border-slate-200 bg-slate-50/60 px-3 text-[13px] text-slate-800 outline-none transition focus:border-[#233353] focus:bg-white dark:border-[#17304a] dark:bg-[#071929] dark:text-white";
+const toDraft = (rules: ApprovalRules): Draft => ({
+  with_advance: [...(rules.rules.find((r) => r.key === "with_advance")?.steps ?? [])],
+  without_advance: [...(rules.rules.find((r) => r.key === "without_advance")?.steps ?? [])],
+});
 
-export default function QuotationApprovalPage() {
+export default function SalesOrderApprovalPage() {
   const { addToast } = useUIStore();
-  const user = useAuthStore((state) => state.user);
-  const superAdmin = user?.is_super_admin === true;
 
-  const [rows, setRows] = useState<Row[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [rules, setRules] = useState<ApprovalRules | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      const matrix = await getApprovalMatrixApi();
+  const show = (loaded: ApprovalRules) => {
+    setRules(loaded);
+    setDraft(toDraft(loaded));
+  };
 
-      setRows(
-        matrix.bands.map((band) => ({
-          role: band.role,
-          to_percent: band.to_percent,
-        })),
-      );
-    } catch (error) {
-      console.error(error);
-      addToast("Could not load the approval bands.", "error");
-    } finally {
-      setLoading(false);
+  const load = useCallback(async () => {
+    setError(null);
+
+    try {
+      const loaded = await getApprovalRulesApi();
+      setRules(loaded);
+      setDraft(toDraft(loaded));
+    } catch (failure) {
+      setError(errorDetail(failure, "Could not load who signs a sales order."));
     }
-  }, [addToast]);
+  }, []);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  const changed = useMemo(
+    () => (rules && draft ? JSON.stringify(draft) !== JSON.stringify(toDraft(rules)) : false),
+    [rules, draft],
+  );
+
+  const problems = useMemo(() => {
+    if (!rules || !draft) return [];
+
+    return rules.rules
+      .filter((rule) => draft[rule.key].length === 0)
+      .map((rule) => `${rule.title}: needs at least one approver.`);
+  }, [rules, draft]);
+
+  const edit = (key: ApprovalRuleKey, change: (steps: string[]) => string[]) =>
+    setDraft((current) => (current ? { ...current, [key]: change(current[key]) } : current));
+
+  const move = (key: ApprovalRuleKey, from: number, to: number) =>
+    edit(key, (steps) => {
+      const next = [...steps];
+      const [step] = next.splice(from, 1);
+      next.splice(to, 0, step);
+      return next;
+    });
+
   const save = async () => {
+    if (!draft) return;
+
     setSaving(true);
 
     try {
-      const matrix = await saveApprovalMatrixApi(
-        /* The last band is always open, whatever was typed into it. */
-        rows.map((row, index) => ({
-          role: row.role.trim(),
-          to_percent: index === rows.length - 1 ? null : row.to_percent,
-        })),
-      );
-
-      setRows(
-        matrix.bands.map((band) => ({
-          role: band.role,
-          to_percent: band.to_percent,
-        })),
-      );
-
-      addToast(
-        "Approval bands saved. New proposals use them straight away.",
-        "success",
-      );
-    } catch (error) {
-      const detail =
-        (error as { response?: { data?: { detail?: string } } })?.response?.data
-          ?.detail || "The approval bands could not be saved.";
-      addToast(detail, "error");
+      show(await saveApprovalRulesApi(draft));
+      addToast("Saved. Orders sent for approval from now on follow these.", "success");
+    } catch (failure) {
+      /* Said plainly, and the draft is kept so nothing typed is lost. */
+      addToast(errorDetail(failure, "Could not save who signs a sales order."), "error");
     } finally {
       setSaving(false);
     }
   };
 
-  if (!superAdmin) {
-    return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center dark:border-[#17304a] dark:bg-[#071929]">
-        <h2 className="text-lg font-bold text-slate-800 dark:text-white">
-          Access Denied
-        </h2>
-        <p className="mt-2 text-sm text-slate-500">
-          Only a super administrator can change the approval bands.
-        </p>
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[320px] items-center justify-center gap-2 text-slate-400">
-        <CgSpinner className="animate-spin text-2xl text-[#233353]" />
-        <span className="text-xs">Loading the approval bands...</span>
-      </div>
-    );
-  }
+  if (error) return <ErrorState text={error} onRetry={load} />;
+  if (!rules || !draft) return <Loading text="Loading who signs a sales order..." />;
 
   return (
     <ListPage>
       <PageHeader
         title="Sales Order Approval"
-        description="How much discount each role can sign off on a sales order. A discount travels up until it reaches someone whose ceiling covers it, and every order ends with the founder."
-        action={
-          <PrimaryAction onClick={save}>
-            {saving ? (
-              <CgSpinner className="animate-spin" size={14} />
-            ) : (
-              <LuSave size={14} />
-            )}
-            {saving ? "Saving..." : "Save Bands"}
-          </PrimaryAction>
-        }
+        description="Who signs a sales order follows from the advance payment in its payment terms - whatever the customer type or the discount. Orders already in approval keep the chain they were given."
       />
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs xl:col-span-2 dark:border-[#17304a] dark:bg-[#071929]">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3 dark:border-[#17304a]">
-            <LuPercent size={16} className="text-[#233353] dark:text-sky-400" />
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              Discount Bands
-            </h2>
-          </div>
+      <div className="space-y-4">
+        {rules.rules.map((rule) => {
+          const steps = draft[rule.key];
+          const unused = rules.options.filter((option) => !steps.includes(option));
 
-          <div className="space-y-3">
-            {rows.map((row, index) => {
-              const last = index === rows.length - 1;
-              const floor = index === 0 ? 0 : rows[index - 1].to_percent ?? 0;
+          return (
+            <section
+              key={rule.key}
+              aria-label={rule.title}
+              className="rounded-xl bg-white p-5 dark:border dark:border-[#17304a] dark:bg-[#071929]"
+            >
+              <h2 className="text-[15px] font-medium text-[#474747] dark:text-white">{rule.title}</h2>
+              <p className="mt-0.5 text-[12px] text-[#777777]">{rule.when}</p>
 
-              return (
-                <div key={index} className="flex flex-wrap items-center gap-3">
-                  <span className="w-5 text-[11px] font-bold text-slate-400">
-                    {index + 1}
-                  </span>
+              <p className={`${LABEL} mt-4`}>Approved by, in order</p>
 
-                  <input
-                    value={row.role}
-                    onChange={(event) =>
-                      setRows((current) =>
-                        current.map((item, i) =>
-                          i === index ? { ...item, role: event.target.value } : item,
-                        ),
-                      )
-                    }
-                    placeholder="Role, e.g. AVP"
-                    className={`${INPUT} w-44`}
-                  />
-
-                  <span className="text-[11px] text-slate-400">
-                    signs from {Number(floor)}% up to
-                  </span>
-
-                  {last ? (
-                    <span className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] font-semibold text-slate-500 dark:bg-[#0b2034]">
-                      any discount
+              <ol className="flex flex-wrap items-center gap-2">
+                {steps.map((step, index) => (
+                  <li key={step} className="flex items-center gap-1">
+                    {index > 0 && (
+                      <span className="px-1 text-[#999999]" aria-hidden>
+                        →
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 py-1 pl-2 pr-1 text-[13px] text-slate-700 dark:bg-[#0b2034] dark:text-slate-200">
+                      {step}
+                      <button
+                        type="button"
+                        aria-label={`Move ${step} earlier`}
+                        disabled={index === 0}
+                        onClick={() => move(rule.key, index, index - 1)}
+                        className="rounded p-1 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-[#17304a]"
+                      >
+                        <FiArrowLeft size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${step} later`}
+                        disabled={index === steps.length - 1}
+                        onClick={() => move(rule.key, index, index + 1)}
+                        className="rounded p-1 hover:bg-slate-200 disabled:opacity-30 dark:hover:bg-[#17304a]"
+                      >
+                        <FiArrowRight size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Remove ${step}`}
+                        onClick={() => edit(rule.key, (current) => current.filter((s) => s !== step))}
+                        className="rounded p-1 text-rose-600 hover:bg-rose-100 dark:hover:bg-rose-950/40"
+                      >
+                        <FiX size={12} />
+                      </button>
                     </span>
-                  ) : (
-                    <span className="flex items-center gap-1.5">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={row.to_percent ?? ""}
-                        onChange={(event) =>
-                          setRows((current) =>
-                            current.map((item, i) =>
-                              i === index
-                                ? { ...item, to_percent: Number(event.target.value) }
-                                : item,
-                            ),
-                          )
-                        }
-                        className={`${INPUT} w-24`}
-                      />
-                      <span className="text-[13px] text-slate-500">%</span>
-                    </span>
-                  )}
+                  </li>
+                ))}
 
-                  {rows.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label={`Remove the ${row.role || "empty"} band`}
-                      onClick={() =>
-                        setRows((current) => current.filter((_, i) => i !== index))
-                      }
-                      className="ml-auto rounded-lg p-2 text-slate-300 transition hover:bg-rose-50 hover:text-rose-500 dark:hover:bg-rose-500/10"
+                {unused.length > 0 && steps.length < rules.max_approvers && (
+                  <li>
+                    <select
+                      aria-label={`Add an approver to: ${rule.title}`}
+                      className={`${INPUT} w-auto py-1.5`}
+                      value=""
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        if (value) edit(rule.key, (current) => [...current, value]);
+                      }}
                     >
-                      <LuTrash2 size={13} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                      <option value="">+ Add approver</option>
+                      {unused.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </li>
+                )}
+              </ol>
+            </section>
+          );
+        })}
+      </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              setRows((current) => {
-                /* Slots in above the open band, which always stays last. */
-                const head = current.slice(0, -1);
-                const tail = current.slice(-1);
-                return [...head, { role: "", to_percent: 0 }, ...tail];
-              })
-            }
-            className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-4 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 dark:border-[#17304a] dark:text-slate-300"
-          >
-            <LuPlus size={13} />
-            Add Band
-          </button>
+      <p className="mt-4 text-[11px] text-[#999999]">
+        Whoever raised the order is taken off the levels they hold themselves: an AVP&apos;s own order skips the
+        AVP, and the Founder&apos;s own order needs no approval. Each approver is the person holding that role in
+        the raiser&apos;s own line; where nobody does, a super admin approves.
+      </p>
 
-          <p className="text-[11px] leading-relaxed text-slate-400">
-            Ceilings must climb, and the last band is always open — a discount
-            above every ceiling would otherwise have nobody who could approve
-            it. Dealer price ignores the bands: it is a transfer price and the
-            CEO sets it.
-          </p>
+      <div className="mt-4">
+        {problems.length > 0 && (
+          <ul className="mb-3 space-y-0.5 text-[12px] text-rose-600" role="alert">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={save} loading={saving} disabled={!changed || problems.length > 0}>
+            Save
+          </Button>
+          <Button variant="outline" disabled={!changed} onClick={() => show(rules)}>
+            Reset
+          </Button>
+          {!changed && <span className="text-[12px] text-[#999999]">Make a change to save it.</span>}
         </div>
-
-        <WorkedExample rows={rows} />
       </div>
     </ListPage>
-  );
-}
-
-/** What the bands above actually mean, at a few discounts.
- *
- *  Mirrors the backend's rule - walk the bands in order, adding each role
- *  until one of them covers the discount - so a super admin can see the
- *  effect of an edit before saving it.
- */
-function WorkedExample({ rows }: { rows: Row[] }) {
-  const chainFor = (percent: number): string[] => {
-    const chain: string[] = [];
-
-    for (const row of rows) {
-      chain.push(row.role.trim() || "—");
-
-      if (row.to_percent !== null && percent <= Number(row.to_percent)) break;
-    }
-
-    return chain;
-  };
-
-  /* One sample inside each band, plus one past the last ceiling. */
-  const samples = rows.map((row, index) => {
-    const floor = index === 0 ? 0 : Number(rows[index - 1].to_percent ?? 0);
-    const ceiling = row.to_percent;
-
-    return ceiling === null ? floor + 5 : Math.round((floor + Number(ceiling)) / 2);
-  });
-
-  return (
-    <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs dark:border-[#17304a] dark:bg-[#071929]">
-      <div className="border-b border-slate-100 pb-3 dark:border-[#17304a]">
-        <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-          How A Discount Travels
-        </h2>
-      </div>
-
-      <div className="space-y-3">
-        {samples.map((percent, index) => (
-          <div key={index} className="space-y-1">
-            <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-              {percent}% discount
-            </p>
-
-            <div className="flex flex-wrap items-center gap-1">
-              {chainFor(percent).map((role, step) => (
-                <span key={step} className="flex items-center gap-1">
-                  {step > 0 && (
-                    <span className="text-[10px] text-slate-300">→</span>
-                  )}
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-[#0b2034] dark:text-slate-300">
-                    {role}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <p className="border-t border-slate-100 pt-3 text-[11px] leading-relaxed text-slate-400 dark:border-[#17304a]">
-        A proposal waits at each role in turn and is only released once the
-        last one has signed. The request goes to the salesperson&apos;s own
-        manager holding that role, so one region&apos;s discount never lands
-        with another region&apos;s AVP.
-      </p>
-    </div>
   );
 }

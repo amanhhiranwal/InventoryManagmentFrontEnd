@@ -64,29 +64,42 @@ export interface SalesApproval {
   reason?: string | null;
 }
 
-export interface ApprovalBand {
-  role: string;
-  from_percent: number;
-  to_percent: number | null;
-  label: string;
+/** The two lists of approvers a sales order is signed by, in order. */
+export type ApprovalRuleKey = "with_advance" | "without_advance";
+
+export interface ApprovalRule {
+  key: ApprovalRuleKey;
+  title: string;
+  /** When this list applies, in words. */
+  when: string;
+  /** Role names, in the order they sign. */
+  steps: string[];
 }
 
-export interface ApprovalMatrix {
-  bands: ApprovalBand[];
-  founder_role: string;
-  price_types: { value: PriceType; label: string }[];
+export interface ApprovalRules {
+  rules: ApprovalRule[];
+  /** The roles an approver can be picked from. */
+  options: string[];
+  /** What each list is before anybody changes it. */
+  defaults: Record<ApprovalRuleKey, string[]>;
+  max_approvers: number;
 }
 
-export const getApprovalMatrixApi = async (): Promise<ApprovalMatrix> => {
-  const { data } = await api.get("/api/v1/approvals/matrix");
+/**
+ * Who signs a sales order, by the advance payment in its payment terms.
+ * Needs the sales_approval.manage permission (a super admin has it); the
+ * server refuses anyone else.
+ */
+export const getApprovalRulesApi = async (): Promise<ApprovalRules> => {
+  const { data } = await api.get("/api/v1/approvals/rules");
   return data.data;
 };
 
-/** Set who may approve how much. Super admin only. */
-export const saveApprovalMatrixApi = async (
-  bands: { role: string; to_percent: number | null }[],
-): Promise<ApprovalMatrix> => {
-  const { data } = await api.put("/api/v1/approvals/matrix", { bands });
+/** Replace both lists. The server checks every approver again. */
+export const saveApprovalRulesApi = async (
+  lists: Record<ApprovalRuleKey, string[]>,
+): Promise<ApprovalRules> => {
+  const { data } = await api.put("/api/v1/approvals/rules", lists);
   return data.data;
 };
 
