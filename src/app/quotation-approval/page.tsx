@@ -50,6 +50,7 @@ export default function SalesOrderApprovalPage() {
   const [rules, setRules] = useState<ApprovalRules | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [forbidden, setForbidden] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const show = (loaded: ApprovalRules) => {
@@ -65,7 +66,14 @@ export default function SalesOrderApprovalPage() {
       setRules(loaded);
       setDraft(toDraft(loaded));
     } catch (failure) {
-      setError(errorDetail(failure, "Could not load who signs a sales order."));
+      const refused = (failure as { response?: { status?: number } })?.response?.status === 403;
+
+      setForbidden(refused);
+      setError(
+        refused
+          ? "You do not have access to Sales Order Approval. Ask an admin to tick it for your role on Roles & Access."
+          : errorDetail(failure, "Could not load who signs a sales order."),
+      );
     }
   }, []);
 
@@ -105,15 +113,15 @@ export default function SalesOrderApprovalPage() {
     try {
       show(await saveApprovalRulesApi(draft));
       addToast("Saved. Orders sent for approval from now on follow these.", "success");
-    } catch (failure) {
-      /* Said plainly, and the draft is kept so nothing typed is lost. */
-      addToast(errorDetail(failure, "Could not save who signs a sales order."), "error");
+    } catch {
+      /* The API client shows the server's reason; the draft is kept so
+         nothing typed is lost. */
     } finally {
       setSaving(false);
     }
   };
 
-  if (error) return <ErrorState text={error} onRetry={load} />;
+  if (error) return <ErrorState text={error} onRetry={forbidden ? undefined : load} />;
   if (!rules || !draft) return <Loading text="Loading who signs a sales order..." />;
 
   return (
@@ -122,6 +130,12 @@ export default function SalesOrderApprovalPage() {
         title="Sales Order Approval"
         description="Who signs a sales order follows from the advance payment in its payment terms - whatever the customer type or the discount. Orders already in approval keep the chain they were given."
       />
+
+      {rules.warning && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
+          {rules.warning}
+        </p>
+      )}
 
       <div className="space-y-4">
         {rules.rules.map((rule) => {
@@ -208,7 +222,8 @@ export default function SalesOrderApprovalPage() {
       <p className="mt-4 text-[11px] text-[#999999]">
         Whoever raised the order is taken off the levels they hold themselves: an AVP&apos;s own order skips the
         AVP, and the Founder&apos;s own order needs no approval. Each approver is the person holding that role in
-        the raiser&apos;s own line; where nobody does, a super admin approves.
+        the raiser&apos;s own line; where nobody does, another holder of the role in the business (the longest
+        serving, preferring the raiser&apos;s company), and failing that a super admin, approves.
       </p>
 
       <div className="mt-4">

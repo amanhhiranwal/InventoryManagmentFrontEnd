@@ -2104,7 +2104,7 @@ export default function OrdersListPage() {
           addToast(
             sent.kind === "sent"
               ? `Sales order ${reference} sent to the ${sent.approval.waiting_on} for approval.`
-              : `No discount to approve. Sales order ${reference} confirmed.`,
+              : `Nobody above you has to approve this. Sales order ${reference} confirmed.`,
             "success",
           );
         }

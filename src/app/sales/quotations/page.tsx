@@ -3873,7 +3873,6 @@ function ProductPickerModal({
                           name: item.model,
                           category: item.product,
                           price: item.unitPrice,
-                          available: 0,
                           hsn: item.hsn,
                         })
                       }

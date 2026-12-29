@@ -577,7 +577,7 @@ export default function SalesOrderDetailPage() {
       addToast(
         sent.kind === "sent"
           ? `Sent to the ${sent.approval.waiting_on} for approval.`
-          : "No discount to approve. Sales order confirmed.",
+          : "Nobody above you has to approve this. Sales order confirmed.",
         "success",
       );
 

@@ -80,9 +80,10 @@ export interface ApprovalRules {
   rules: ApprovalRule[];
   /** The roles an approver can be picked from. */
   options: string[];
-  /** What each list is before anybody changes it. */
-  defaults: Record<ApprovalRuleKey, string[]>;
   max_approvers: number;
+  /** Set when the saved lists could not be read and the standard ones are
+      in force: said on the screen, not shown as if they had been saved. */
+  warning?: string | null;
 }
 
 /**
