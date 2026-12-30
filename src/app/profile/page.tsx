@@ -78,11 +78,16 @@ export default function ProfilePage() {
     }
 
     try {
-      await api.put("/api/v1/profile/", {
-        first_name: firstName.trim(),
-        last_name: lastName.trim(),
-        phone_number: phone.trim() || null
-      });
+      await api.put(
+        "/api/v1/profile/",
+        {
+          first_name: firstName.trim(),
+          last_name: lastName.trim(),
+          phone_number: phone.trim() || null
+        },
+        /* The reason is shown below, from what the server says. */
+        { skipErrorToast: true },
+      );
 
       // Update local auth store so layout updates immediately
       if (user) {
@@ -98,7 +103,29 @@ export default function ProfilePage() {
       addToast("Profile details updated successfully!", "success");
     } catch (err) {
       console.error(err);
-      addToast("Failed to update profile details.", "error");
+
+      /* The server says why when it refuses (a name another person already
+         has), and that is what the person needs to read. */
+      const detail = (
+        err as {
+          response?: { data?: { detail?: string | { msg?: string }[] } };
+        }
+      )?.response?.data?.detail;
+
+      /* A field the server did not accept comes back as a list of messages. */
+      const reason = Array.isArray(detail)
+        ? detail
+            .map((item) => item?.msg)
+            .filter(Boolean)
+            .join(" ")
+        : detail;
+
+      addToast(
+        typeof reason === "string" && reason
+          ? reason
+          : "Failed to update profile details.",
+        "error",
+      );
     }
   };
 
