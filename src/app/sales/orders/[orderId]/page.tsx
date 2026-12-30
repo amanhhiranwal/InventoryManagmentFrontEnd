@@ -485,9 +485,12 @@ export default function SalesOrderDetailPage() {
   const processable =
     isCoordinator && order?.status === SALES_ORDER_STATUS.ADVANCE_ACCEPTED;
   /* The server says whether this reader may change the order at all (the same
-     answer it gives to every change): somebody it is only assigned to, or who
-     opened it to decide on it, reads it and nothing more. Only an explicit
-     "no" counts - an answer that does not say leaves the page as it was. */
+     answer it gives to every change): its creator, those above the creator
+     and the person it is assigned to (while it is a draft) may; somebody let
+     in only to read it - an approver deciding on it, a desk tracking it, the
+     assignee once it has gone for approval - reads it and nothing more.
+     Only an explicit "no" counts - an answer that does not say leaves the
+     page as it was. */
   const cannotEdit = order?.can_edit === false;
 
   /* The coordinator reads every approved order to check and track it,

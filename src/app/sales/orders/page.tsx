@@ -368,6 +368,23 @@ const advanceFromTerms = (terms: string): number | null => {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 };
 
+/**
+ * The same sentence with its balance made to match an advance: the figure
+ * written just before the word "balance" becomes whatever the advance leaves
+ * (100 less the advance). Changing the 30 in "30% advance ...; 70% balance
+ * upon delivery" to 40 then leaves it reading "40% advance ...; 60% balance",
+ * and the person does not have to fix the second figure by hand and risk the
+ * two not adding up. Text with no such figure is returned as it was.
+ */
+const withBalanceFor = (terms: string, advancePercent: number): string => {
+  const balance = Math.round((100 - advancePercent) * 100) / 100;
+
+  return terms.replace(
+    /(\d+(?:\.\d+)?)(\s*%\s*balance)/i,
+    (_whole, _figure, rest) => `${balance}${rest}`,
+  );
+};
+
 /** The sentence that matches a split. Mirrors wording_for() on the server,
     which is what writes it onto the saved order. */
 const wordingFor = (advancePercent: number, options: PaymentTermOption[]) => {
@@ -3635,11 +3652,30 @@ export default function OrdersListPage() {
                     rows={2}
                     value={newOrder.paymentTerms}
                     onChange={(event) => {
-                      const text = event.target.value;
+                      const field = event.target;
+                      const caret = field.selectionStart;
+                      const typed = field.value;
+                      const advance = advanceFromTerms(typed);
+
+                      /* Only when the advance itself was changed: the balance
+                         follows it. Editing any other part of the sentence, or
+                         the balance figure itself, is left exactly as typed. */
+                      const text =
+                        advance !== null && advance !== advancePercent
+                          ? withBalanceFor(typed, advance)
+                          : typed;
+
                       updateNewOrder("paymentTerms", text);
 
-                      const advance = advanceFromTerms(text);
                       if (advance !== null) setAdvancePercent(advance);
+
+                      /* Rewriting the text further along would otherwise send
+                         the cursor to the end while they are still typing. */
+                      if (text !== typed) {
+                        requestAnimationFrame(() =>
+                          field.setSelectionRange(caret, caret),
+                        );
+                      }
                     }}
                     placeholder={DEFAULT_PAYMENT_TERMS}
                     className="field-compact w-full resize-none rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-600 outline-none focus:ring-1 focus:ring-slate-300 dark:bg-[#0b2034] dark:text-slate-300"

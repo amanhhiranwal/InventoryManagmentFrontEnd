@@ -173,9 +173,11 @@ export interface SalesOrderModel {
       AVP, the CEO, the Founder and Accounts. Only on the detail read. */
   can_download_pdf?: boolean;
   /** Whether this reader may change the order - the answer the server gives
-      to every change. Somebody it is only assigned to, or who may read it to
-      decide on it, can open it but not edit it. Only on the detail read and
-      the answers to a change; absent means "not said", which is not "no". */
+      to every change: its creator, those above the creator and the person it is
+      assigned to (while it is a draft) may; somebody let in only to read it (an
+      approver deciding on it, a desk tracking it, the assignee once it has gone
+      for approval) may not. Only on the detail read and the answers
+      to a change; absent means "not said", which is not "no". */
   can_edit?: boolean;
   /** Whether this reader is shown stock beside the lines (CEO, Founder,
       super admin). Only on the detail read. */
