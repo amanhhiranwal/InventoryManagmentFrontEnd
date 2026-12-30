@@ -484,9 +484,15 @@ export default function SalesOrderDetailPage() {
   const isCoordinator = hasPermission("coordination_desk.read");
   const processable =
     isCoordinator && order?.status === SALES_ORDER_STATUS.ADVANCE_ACCEPTED;
+  /* The server says whether this reader may change the order at all (the same
+     answer it gives to every change): somebody it is only assigned to, or who
+     opened it to decide on it, reads it and nothing more. Only an explicit
+     "no" counts - an answer that does not say leaves the page as it was. */
+  const cannotEdit = order?.can_edit === false;
+
   /* The coordinator reads every approved order to check and track it,
      but does not change one: no editing, no invoicing, no sending. */
-  const readOnly = isCoordinator && !hasPermission("order.write");
+  const readOnly = (isCoordinator && !hasPermission("order.write")) || cannotEdit;
 
   /* The invoice is made from the order: the server fills its lines,
      addresses, terms and tax from the order it belongs to, so there is
@@ -577,7 +583,7 @@ export default function SalesOrderDetailPage() {
       addToast(
         sent.kind === "sent"
           ? `Sent to the ${sent.approval.waiting_on} for approval.`
-          : "No discount to approve. Sales order confirmed.",
+          : "Nobody above you has to approve this. Sales order confirmed.",
         "success",
       );
 
@@ -747,7 +753,7 @@ export default function SalesOrderDetailPage() {
 
             {/* Only a draft can be sent for approval; past that the row menu
                 and the activity log drive the rest of the pipeline. */}
-            {isDraft && (
+            {isDraft && !cannotEdit && (
               <button
                 type="button"
                 onClick={sendForApproval}
@@ -999,6 +1005,9 @@ export default function SalesOrderDetailPage() {
                     <th className="px-3 py-2.5">Product</th>
                     <th className="px-3 py-2.5">Model / Variant</th>
                     <th className="px-3 py-2.5">Qty</th>
+                    {order.stock_visible && (
+                      <th className="px-3 py-2.5">In Stock</th>
+                    )}
                     <th className="px-3 py-2.5">Discount</th>
                     <th className="px-3 py-2.5">Tax</th>
                     <th className="px-3 py-2.5 text-right">Unit Price</th>
@@ -1010,7 +1019,7 @@ export default function SalesOrderDetailPage() {
                   {items.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={order.stock_visible ? 8 : 7}
                         className="py-10 text-center text-xs text-slate-400"
                       >
                         No products on this order.
@@ -1051,46 +1060,81 @@ export default function SalesOrderDetailPage() {
                               totals below on the backend. */}
                           <td className="px-3 py-3">
                             <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={sending || totals.quantity <= 1}
-                                onClick={() =>
-                                  patchLine(
-                                    index,
-                                    "quantity_case",
-                                    totals.quantity - 1,
-                                  )
-                                }
-                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
-                              >
-                                <FiMinus size={10} />
-                              </button>
+                              {!cannotEdit && (
+                                <button
+                                  type="button"
+                                  disabled={sending || totals.quantity <= 1}
+                                  onClick={() =>
+                                    patchLine(
+                                      index,
+                                      "quantity_case",
+                                      totals.quantity - 1,
+                                    )
+                                  }
+                                  className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
+                                >
+                                  <FiMinus size={10} />
+                                </button>
+                              )}
 
                               <span className="min-w-4 text-center text-[11px] text-slate-700 dark:text-slate-300">
                                 {totals.quantity}
                               </span>
 
-                              <button
-                                type="button"
-                                disabled={sending}
-                                onClick={() =>
-                                  patchLine(
-                                    index,
-                                    "quantity_case",
-                                    totals.quantity + 1,
-                                  )
-                                }
-                                className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
-                              >
-                                <FiPlus size={10} />
-                              </button>
+                              {!cannotEdit && (
+                                <button
+                                  type="button"
+                                  disabled={sending}
+                                  onClick={() =>
+                                    patchLine(
+                                      index,
+                                      "quantity_case",
+                                      totals.quantity + 1,
+                                    )
+                                  }
+                                  className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
+                                >
+                                  <FiPlus size={10} />
+                                </button>
+                              )}
                             </div>
                           </td>
+
+                          {/* What the shelf holds against this line - the CEO,
+                              the Founder and a super admin only. A line with
+                              no product behind it (a warranty, a typed line)
+                              has no shelf. */}
+                          {order.stock_visible && (
+                            <td className="px-3 py-3 text-[11px]">
+                              {order.stock_unread ? (
+                                <span
+                                  className="text-slate-400"
+                                  title="Stock could not be read just now."
+                                >
+                                  n/a
+                                </span>
+                              ) : item.instock === undefined ? (
+                                <span className="text-slate-400">-</span>
+                              ) : (
+                                <>
+                                  <span className="font-medium text-slate-700 dark:text-slate-200">
+                                    {item.instock}
+                                  </span>
+
+                                  {item.instock < totals.quantity && (
+                                    <p className="text-[9px] text-rose-600 dark:text-rose-400">
+                                      short by {totals.quantity - item.instock}
+                                    </p>
+                                  )}
+                                </>
+                              )}
+                            </td>
+                          )}
 
                           <td className="px-3 py-3">
                             <PercentCell
                               value={Number(item.discount) || 0}
-                              disabled={sending}
+                              disabled={sending || cannotEdit}
                               onCommit={(next) =>
                                 patchLine(index, "discount", next)
                               }
@@ -1100,7 +1144,7 @@ export default function SalesOrderDetailPage() {
                           <td className="px-3 py-3">
                             <PercentCell
                               value={Number(item.tax_rate) || 0}
-                              disabled={sending}
+                              disabled={sending || cannotEdit}
                               onCommit={(next) =>
                                 patchLine(index, "tax_rate", next)
                               }
@@ -1112,15 +1156,17 @@ export default function SalesOrderDetailPage() {
                           </td>
 
                           <td className="px-3 py-3">
-                            <button
-                              type="button"
-                              aria-label="Remove line"
-                              disabled={sending}
-                              onClick={() => removeLine(index)}
-                              className="rounded-md p-1.5 text-rose-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-950/20"
-                            >
-                              <FiTrash2 size={13} />
-                            </button>
+                            {!cannotEdit && (
+                              <button
+                                type="button"
+                                aria-label="Remove line"
+                                disabled={sending}
+                                onClick={() => removeLine(index)}
+                                className="rounded-md p-1.5 text-rose-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-30 dark:hover:bg-rose-950/20"
+                              >
+                                <FiTrash2 size={13} />
+                              </button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -1193,7 +1239,9 @@ export default function SalesOrderDetailPage() {
                   amount={Number(order.advance_received || 0)}
                   max={Number(order.grand_total || 0)}
                   disabled={
-                    sending || order.status === SALES_ORDER_STATUS.CANCELLED
+                    sending ||
+                    cannotEdit ||
+                    order.status === SALES_ORDER_STATUS.CANCELLED
                   }
                   onSave={(value) =>
                     patchOrder(

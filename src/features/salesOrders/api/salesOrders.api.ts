@@ -161,6 +161,10 @@ export interface SalesOrderItem {
   ai?: boolean;
   /** The price list's figure, as the server read it. Read-only. */
   list_price?: number | null;
+  /** Units on the shelf now, for the CEO, the Founder and a super admin
+      reading one order. Absent for everybody else and for a line with no
+      product behind it; never saved with the order. */
+  instock?: number;
 }
 
 export interface SalesOrderModel {
@@ -168,6 +172,16 @@ export interface SalesOrderModel {
   /** Whether this reader may download the sales order PDF: the raiser's
       AVP, the CEO, the Founder and Accounts. Only on the detail read. */
   can_download_pdf?: boolean;
+  /** Whether this reader may change the order - the answer the server gives
+      to every change. Somebody it is only assigned to, or who may read it to
+      decide on it, can open it but not edit it. Only on the detail read and
+      the answers to a change; absent means "not said", which is not "no". */
+  can_edit?: boolean;
+  /** Whether this reader is shown stock beside the lines (CEO, Founder,
+      super admin). Only on the detail read. */
+  stock_visible?: boolean;
+  /** Stock was meant to be shown but could not be read just now. */
+  stock_unread?: boolean;
   /** Kept for compatibility with the existing table, which keys rows by _id. */
   _id: string;
 
@@ -348,6 +362,24 @@ export const getSalesOrdersPageApi = async (params: {
     total: Number(data?.total ?? orders.length),
     summary: data?.summary || {},
   };
+};
+
+/** One person a sales order can be assigned to. */
+export interface OrderAssignee {
+  id: string;
+  name: string;
+  /** The person signed in, who is who the form starts on. */
+  is_me: boolean;
+}
+
+/**
+ * Who this person can assign an order to: themselves and everyone below them
+ * in the reporting line (everyone, for a super admin). The server checks a
+ * posted Assigned To against this same list.
+ */
+export const getOrderAssigneesApi = async (): Promise<OrderAssignee[]> => {
+  const { data } = await api.get("/api/v1/orders/assignees");
+  return data.data || [];
 };
 
 export const getSalesOrderApi = async (

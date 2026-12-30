@@ -61,7 +61,9 @@ import {
   SALES_ORDER_STATUS_LABEL,
   SalesOrderStatus as CanonicalSalesOrderStatus,
   createSalesOrderApi,
+  getOrderAssigneesApi,
   getSalesOrderApi,
+  type OrderAssignee,
   getSalesOrdersPageApi,
   updateSalesOrderApi,
   nextSalesOrderStatuses,
@@ -222,7 +224,9 @@ interface Product {
   name: string;
   category: string;
   price: number;
-  available: number;
+  /** Set only when the server sent stock - the CEO, the Founder and a super
+      admin see it here; nobody else is told how many there are. */
+  available?: number;
   hsn?: string;
   /** A warranty term sold as its own line, not stock. */
   service?: boolean;
@@ -550,7 +554,10 @@ export default function OrdersListPage() {
 
   /* Loaded while the form is open, not only once the picker opens: a
      change of customer type re-prices the lines from it. */
-  const catalog = useInventoryCatalog(showProductModal || showCreateOrder);
+  const catalog = useInventoryCatalog(
+    showProductModal || showCreateOrder,
+    "order",
+  );
 
   /* Summary charges. These inputs previously had defaultValue={0} and were
      bound to nothing, so anything entered was discarded and never reached
@@ -996,6 +1003,46 @@ export default function OrdersListPage() {
   /* =======================================================
      CREATE ORDER HELPERS
   ======================================================= */
+
+  /* Who this order can be assigned to: the person signed in, and everyone
+     below them. Read from the server, which holds the same list against what
+     is posted, each time the form opens. A new order starts on the person
+     signed in unless it already names somebody (one carried over from an
+     opportunity). An order being edited is never given a name here: one
+     raised before Assigned To was required, with none, has to be chosen for,
+     not quietly handed to whoever opened it. */
+  const [assignees, setAssignees] = useState<OrderAssignee[]>([]);
+
+  useEffect(() => {
+    if (!showCreateOrder) return;
+
+    let live = true;
+    const editing = editingOrderId !== null;
+
+    getOrderAssigneesApi()
+      .then((people) => {
+        if (!live) return;
+
+        setAssignees(people);
+
+        const me = people.find((person) => person.is_me);
+
+        if (me && !editing) {
+          setNewOrder((current) =>
+            current.assignedTo.trim() ? current : { ...current, assignedTo: me.name },
+          );
+        }
+      })
+      .catch((failure) => {
+        /* The API client has already said so. Assigned To stays empty, and
+           the order cannot be saved without it. */
+        console.error(failure);
+      });
+
+    return () => {
+      live = false;
+    };
+  }, [showCreateOrder, editingOrderId]);
 
   const updateNewOrder = (
     field: keyof typeof newOrder,
@@ -1721,6 +1768,16 @@ export default function OrdersListPage() {
 
   const pickerNotice = catalogNotice(catalog);
 
+  /* What the shelf holds of a picked product. Known only when the server
+     sent stock, which it does for the CEO, the Founder and a super admin;
+     for everyone else this is undefined and nothing about stock is shown
+     or limited. */
+  const heldInStock = (id: string): number | undefined =>
+    catalog.stockVisible
+      ? catalog.products.find((entry) => entry.id === id && !entry.service)
+          ?.available
+      : undefined;
+
   const toggleProduct = (product: Product) => {
     setSelectedProducts((current) => {
       const exists = current.some((item) => item.id === product.id);
@@ -1822,6 +1879,34 @@ export default function OrdersListPage() {
   const createSalesOrder = async (asDraft = false) => {
     if (!newOrder.customerName.trim()) {
       addToast("Please enter customer name.", "warning");
+
+      return;
+    }
+
+    /* Whoever the order is for, it is assigned to somebody: a draft too. */
+    if (!newOrder.assignedTo.trim()) {
+      addToast("Please choose who this order is assigned to.", "warning");
+
+      return;
+    }
+
+    /* A new order carried over from an opportunity can arrive naming
+       somebody the server will not accept (not you, nor anyone below you).
+       Said here, in the user's words, rather than as a refusal after saving.
+       An order already saved keeps whatever name it carries. */
+    if (
+      !editingOrderId &&
+      assignees.length > 0 &&
+      !assignees.some(
+        (person) =>
+          person.name.trim().toLowerCase() ===
+          newOrder.assignedTo.trim().toLowerCase(),
+      )
+    ) {
+      addToast(
+        `${newOrder.assignedTo.trim()} is not someone you can assign an order to. Choose yourself or somebody below you.`,
+        "warning",
+      );
 
       return;
     }
@@ -2089,7 +2174,7 @@ export default function OrdersListPage() {
           addToast(
             sent.kind === "sent"
               ? `Sales order ${reference} sent to the ${sent.approval.waiting_on} for approval.`
-              : `No discount to approve. Sales order ${reference} confirmed.`,
+              : `Nobody above you has to approve this. Sales order ${reference} confirmed.`,
             "success",
           );
         }
@@ -2318,25 +2403,48 @@ export default function OrdersListPage() {
                     </span>
                   </div>
 
-                  {/* Assigned To, shown as the design's name chip. */}
+                  {/* Assigned To, shown as the design's name chip. Required:
+                      it starts on the person signed in, and the choice is
+                      themselves and the people below them. An order raised
+                      before this keeps whatever name it carries, offered as
+                      its own entry so it is not blanked by opening it. */}
                   <div className="flex items-center">
-                    <span className="w-[110px] text-[11px] text-[#777777]">
-                      Assigned To:
-                    </span>
+                    <label htmlFor="order-assigned-to" className="w-[110px] text-[11px] text-[#777777]">
+                      Assigned To: <span>*</span>
+                    </label>
 
                     <div className="flex items-center gap-1.5 rounded bg-slate-100 py-0.5 pl-1 pr-1 dark:bg-[#0b2034]">
                       <span className="flex h-4 w-4 items-center justify-center rounded-full bg-slate-300 text-[8px] text-slate-600">
                         {assignedUserDisplay.charAt(0).toUpperCase()}
                       </span>
 
-                      <input
+                      <select
+                        id="order-assigned-to"
+                        required
                         value={newOrder.assignedTo}
                         onChange={(e) =>
                           updateNewOrder("assignedTo", e.target.value)
                         }
-                        placeholder="Rohit S."
-                        className="field-compact h-6 w-[110px] rounded border-0 bg-transparent px-1 text-[11px] text-[#141414] outline-none focus:bg-white dark:text-white dark:focus:bg-[#051422]"
-                      />
+                        className="field-compact h-6 w-[150px] rounded border-0 bg-transparent px-1 text-[11px] text-[#141414] outline-none focus:bg-white dark:text-white dark:focus:bg-[#051422]"
+                      >
+                        {!newOrder.assignedTo.trim() && (
+                          <option value="" disabled>
+                            Select
+                          </option>
+                        )}
+
+                        {newOrder.assignedTo.trim() &&
+                          !assignees.some((person) => person.name === newOrder.assignedTo) && (
+                            <option value={newOrder.assignedTo}>{newOrder.assignedTo}</option>
+                          )}
+
+                        {assignees.map((person) => (
+                          <option key={person.id} value={person.name}>
+                            {person.name}
+                            {person.is_me ? " (me)" : ""}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
@@ -2941,6 +3049,15 @@ export default function OrdersListPage() {
                           Qty
                         </th>
 
+                        {/* The CEO, the Founder and a super admin read what
+                            the shelf holds beside each line; the server sends
+                            nobody else a number. */}
+                        {catalog.stockVisible && (
+                          <th className="px-3 py-3 text-[11px] font-medium text-slate-500">
+                            In Stock
+                          </th>
+                        )}
+
                         <th className="px-3 py-3 text-[11px] font-medium text-slate-500">
                           Discount
                         </th>
@@ -2971,7 +3088,7 @@ export default function OrdersListPage() {
                       {selectedProducts.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={9}
+                            colSpan={catalog.stockVisible ? 10 : 9}
                             className="py-12 text-center text-xs text-slate-400"
                           >
                             No products added. Click{" "}
@@ -3056,6 +3173,27 @@ export default function OrdersListPage() {
                                 </button>
                               </div>
                             </td>
+
+                            {catalog.stockVisible && (
+                              <td className="px-3 py-3 text-[11px]">
+                                {heldInStock(item.id) === undefined ? (
+                                  <span className="text-slate-400">-</span>
+                                ) : (
+                                  <>
+                                    <span className="font-medium text-slate-700 dark:text-slate-200">
+                                      {heldInStock(item.id)}
+                                    </span>
+
+                                    {item.quantity > Number(heldInStock(item.id)) && (
+                                      <p className="text-[9px] text-rose-600">
+                                        short by{" "}
+                                        {item.quantity - Number(heldInStock(item.id))}
+                                      </p>
+                                    )}
+                                  </>
+                                )}
+                              </td>
+                            )}
 
                             <td className="px-3 py-3">
                               {/* Sold above the list price: no discount. */}
@@ -3831,15 +3969,26 @@ export default function OrdersListPage() {
                          so a line could go on an order at Rs 0.00 or
                          against stock that is not there. An item
                          already picked stays clickable so it can be
-                         taken off again. */
+                         taken off again.
+                         The stock rule is for those who are shown stock
+                         (the CEO, the Founder, a super admin). Everyone
+                         else is not told how many there are, so nothing
+                         can be locked on a number they cannot see: any
+                         product can be picked, and production holds the
+                         order until every unit has a serial number. */
                       /* A warranty item goes with products on its term. */
                       const uncovered =
                         Boolean(product.service) &&
                         coverFor(warrantyCover, product.id) <= 0;
 
+                      const outOfStock =
+                        catalog.stockVisible &&
+                        !product.service &&
+                        Number(product.available) <= 0;
+
                       const unavailable =
                         !checked &&
-                        (!product.service && Number(product.available) <= 0 ||
+                        (outOfStock ||
                           rateFor(product, priceBasis) <= 0 ||
                           uncovered);
 
@@ -3850,7 +3999,7 @@ export default function OrdersListPage() {
                           disabled={unavailable}
                           title={
                             unavailable
-                              ? !product.service && Number(product.available) <= 0
+                              ? outOfStock
                                 ? "Out of stock"
                                 : rateFor(product, priceBasis) <= 0
                                   ? "This product has no price set"
@@ -3917,13 +4066,17 @@ export default function OrdersListPage() {
                                   )}
                                 </span>
 
-                                <span className="text-slate-300">•</span>
+                                {(product.service || catalog.stockVisible) && (
+                                  <>
+                                    <span className="text-slate-300">•</span>
 
-                                <span className="text-[10px] text-slate-500">
-                                  {product.service
-                                    ? warrantyCaption(product.id, warrantyCover)
-                                    : `${product.available} available`}
-                                </span>
+                                    <span className="text-[10px] text-slate-500">
+                                      {product.service
+                                        ? warrantyCaption(product.id, warrantyCover)
+                                        : `${product.available} available`}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -4022,6 +4175,25 @@ export default function OrdersListPage() {
                               </button>
                             </div>
                           </div>
+
+                          {/* What the shelf holds beside what is being
+                              ordered - for the CEO, the Founder and a super
+                              admin only. A note, not a limit: more can be
+                              ordered than is on the shelf. */}
+                          {heldInStock(item.id) !== undefined && (
+                            <p
+                              className={`mt-2 text-[10px] ${
+                                item.quantity > Number(heldInStock(item.id))
+                                  ? "font-medium text-amber-600"
+                                  : "text-slate-500"
+                              }`}
+                            >
+                              {heldInStock(item.id)} available · {item.quantity}{" "}
+                              ordered
+                              {item.quantity > Number(heldInStock(item.id)) &&
+                                ` · ${item.quantity - Number(heldInStock(item.id))} more than in stock`}
+                            </p>
+                          )}
 
                           <div className="grid grid-cols-6 gap-2 mt-3">
                             <div>

@@ -402,7 +402,7 @@ export default function HierarchyPage() {
     <ListPage>
       <PageHeader
         title="Reporting Chart"
-        description="Who reports to whom. A discount climbs this line until it reaches the level that can sign it, and a manager sees the work of everybody beneath them and nobody else's. Someone with two managers at the same level (two Directors over the Founder) shows both side by side: set it under Users with Also Reports To."
+        description="Who reports to whom. A sales order climbs this line to the approvers set under Masters > Sales Order Approval, and a manager sees the work of everybody beneath them and nobody else's. Someone with two managers at the same level (two Directors over the Founder) shows both side by side: set it under Users with Also Reports To."
       />
 
       <ListToolbar

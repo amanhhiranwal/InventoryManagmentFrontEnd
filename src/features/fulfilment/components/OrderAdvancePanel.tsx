@@ -57,11 +57,12 @@ export default function OrderAdvancePanel({
   const [remarks, setRemarks] = useState("");
   const [busy, setBusy] = useState<"accept" | "hold" | null>(null);
 
-  const { amount, shortBy, blocked } = advanceVerdict(
+  const { amount, blocked } = advanceVerdict(
     typed,
     advanceExpected,
     grandTotal,
     !!invoice,
+    advancePercent,
   );
 
   const decide = async (approve: boolean) => {
@@ -144,6 +145,7 @@ export default function OrderAdvancePanel({
               onType={setTyped}
               expected={advanceExpected}
               grandTotal={grandTotal}
+              advancePercent={advancePercent}
             />
 
             <label
@@ -197,10 +199,10 @@ export default function OrderAdvancePanel({
               <span className="text-amber-600 dark:text-amber-400">
                 {blocked}
               </span>
-            ) : shortBy > 0.5 ? (
-              `${money(shortBy)} short of the terms. Accept only if agreed, and note it in the remarks.`
-            ) : (
+            ) : amount > 0 ? (
               "Accepting records the advance on the proforma invoice."
+            ) : (
+              "No advance is asked for on these terms. Accepting moves the order on."
             )}
           </span>
         </div>

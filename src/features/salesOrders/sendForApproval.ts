@@ -16,12 +16,13 @@ export type SendForApprovalResult =
 /**
  * Send For Approval on a saved draft order.
  *
- * The server builds the chain from the order itself (price list from the
- * customer type, the deepest line discount). When the chain is empty - no
- * discount, or one inside the sender's own authority - it raises nothing,
- * and the order is the sender's to confirm, so it is confirmed here. The
- * form used to stop at "nothing raised", which left the order in Draft
- * while the toast said it was created.
+ * The server builds the chain from the order itself: who signs follows from
+ * the advance payment in its payment terms, for the person sending it. When
+ * the chain is empty - everyone it names is the sender or below them, or the
+ * sender is the Founder or a super admin - it raises nothing, and the order
+ * is the sender's to confirm, so it is confirmed here. The form used to stop
+ * at "nothing raised", which left the order in Draft while the toast said it
+ * was created.
  */
 export async function sendSalesOrderForApproval(
   order: { id: number; order_number?: string | null },
@@ -34,7 +35,8 @@ export async function sendSalesOrderForApproval(
     document_type: "SALES_ORDER",
     document_id: order.id,
     document_number: order.order_number,
-    // Overridden on the server from the order's customer type.
+    // Overridden on the server from the order's customer type (the price list;
+    // who signs follows from the order's advance).
     price_type: PRICE_TYPE.ECP,
     ...figures,
   });
@@ -43,7 +45,7 @@ export async function sendSalesOrderForApproval(
 
   await logSalesOrderActivityApi(order.id, {
     status: SALES_ORDER_STATUS.CONFIRMED,
-    remarks: "No discount to approve, so the order was confirmed.",
+    remarks: "Nobody above the sender has to approve this, so the order was confirmed.",
   });
 
   return { kind: "confirmed" };
