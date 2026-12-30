@@ -3680,12 +3680,6 @@ export default function OrdersListPage() {
                     placeholder={DEFAULT_PAYMENT_TERMS}
                     className="field-compact w-full resize-none rounded-xl bg-slate-50 p-3 text-[11px] leading-5 text-slate-600 outline-none focus:ring-1 focus:ring-slate-300 dark:bg-[#0b2034] dark:text-slate-300"
                   />
-
-                  <p className="mt-1.5 text-[10px] text-slate-400">
-                    The advance written here is what the Proforma Invoice
-                    asks for and what the summary splits on — currently{" "}
-                    <b className="text-slate-500">{advancePercent}%</b>.
-                  </p>
                 </div>
 
                 <div className="mt-4">
