@@ -172,6 +172,11 @@ export interface SalesOrderModel {
   /** Whether this reader may download the sales order PDF: the raiser's
       AVP, the CEO, the Founder and Accounts. Only on the detail read. */
   can_download_pdf?: boolean;
+  /** Whether this reader may change the order - the answer the server gives
+      to every change. Somebody it is only assigned to, or who may read it to
+      decide on it, can open it but not edit it. Only on the detail read and
+      the answers to a change; absent means "not said", which is not "no". */
+  can_edit?: boolean;
   /** Whether this reader is shown stock beside the lines (CEO, Founder,
       super admin). Only on the detail read. */
   stock_visible?: boolean;
