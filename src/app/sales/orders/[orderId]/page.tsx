@@ -13,7 +13,7 @@ import { useParams, useRouter } from "next/navigation";
 
 import api from "@/lib/axios";
 import { numericText } from "@/components/crm/AmountInput";
-import { formatPercent } from "@/features/pricing/lineMath";
+import { formatPercent, sellingPriceFor } from "@/features/pricing/lineMath";
 import { useUIStore } from "@/lib/store/ui.store";
 import { StatusPill } from "@/components/crm/Pill";
 import { sendSalesOrderForApproval } from "@/features/salesOrders/sendForApproval";
@@ -154,7 +154,11 @@ function asRecord(value: unknown): Record<string, any> {
 /** One line's own figures, matching compute_order_totals on the backend. */
 function lineTotals(item: Record<string, any>) {
   const quantity = Number(item.quantity_case ?? item.qty ?? 1) || 0;
-  const unitPrice = Number(item.price ?? item.rate ?? 0) || 0;
+  /* An order raised from the form carries the price. One raised elsewhere -
+     from an opportunity or the API - can carry it as the rate with a price of
+     nought, and the server reads the rate then, so its total is right. Taking
+     "price ?? rate" stopped at that nought and showed the line as free. */
+  const unitPrice = Number(item.price) || Number(item.rate) || 0;
 
   const line = quantity * unitPrice;
   const discount = (line * (Number(item.discount) || 0)) / 100;
@@ -1002,7 +1006,7 @@ export default function SalesOrderDetailPage() {
           {/* PRODUCTS & ORDER ITEMS */}
           <Card icon={<ProductItemsIcon size={15} />} title="Products & Order Items">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse text-left">
+              <table className="w-full min-w-[700px] border-collapse text-left">
                 <thead>
                   <tr className="border-b border-slate-200 text-[10px] font-semibold text-slate-500 dark:border-[#17304a]">
                     <th className="px-3 py-2.5">Product</th>
@@ -1014,6 +1018,7 @@ export default function SalesOrderDetailPage() {
                     <th className="px-3 py-2.5">Discount</th>
                     <th className="px-3 py-2.5">Tax</th>
                     <th className="px-3 py-2.5 text-right">Unit Price</th>
+                    <th className="px-3 py-2.5 text-right">Selling Price</th>
                     <th className="w-12 px-3 py-2.5" />
                   </tr>
                 </thead>
@@ -1022,7 +1027,7 @@ export default function SalesOrderDetailPage() {
                   {items.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={order.stock_visible ? 8 : 7}
+                        colSpan={order.stock_visible ? 9 : 8}
                         className="py-10 text-center text-xs text-slate-400"
                       >
                         No products on this order.
@@ -1156,6 +1161,20 @@ export default function SalesOrderDetailPage() {
 
                           <td className="px-3 py-3 text-right text-[11px] font-semibold text-slate-800 dark:text-white">
                             {Number(totals.unitPrice).toLocaleString("en-IN")}
+                          </td>
+
+                          {/* What one unit sells at once the discount is
+                              taken off - the price the order was agreed at.
+                              Worked out from the two figures beside it, as
+                              the form and the proposal do, so it can never
+                              disagree with them. A line sold above its list
+                              price has no discount, so it reads the same as
+                              its unit price. */}
+                          <td className="px-3 py-3 text-right text-[11px] font-semibold text-slate-800 dark:text-white">
+                            {sellingPriceFor(
+                              totals.unitPrice,
+                              Number(item.discount) || 0,
+                            ).toLocaleString("en-IN")}
                           </td>
 
                           <td className="px-3 py-3">
