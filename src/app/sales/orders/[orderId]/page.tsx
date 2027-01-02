@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 
 import api from "@/lib/axios";
-import { numericText } from "@/components/crm/AmountInput";
 import { formatPercent, sellingPriceFor } from "@/features/pricing/lineMath";
 import { useUIStore } from "@/lib/store/ui.store";
 import { StatusPill } from "@/components/crm/Pill";
@@ -73,8 +72,6 @@ import {
   FiFileText,
   FiInfo,
   FiPlayCircle,
-  FiMinus,
-  FiPlus,
   FiTrash2,
   FiSend,
   FiX,
@@ -413,16 +410,6 @@ export default function SalesOrderDetailPage() {
     );
 
     if (ok) setEditingAddress(false);
-  };
-
-  /* Changing a line re-derives every total on the backend, so the summary
-     below can never disagree with the rows above it. */
-  const patchLine = async (index: number, field: string, value: number) => {
-    const next = items.map((item, position) =>
-      position === index ? { ...item, [field]: value } : item,
-    );
-
-    await patchOrder({ items: next }, "Order items updated.");
   };
 
   const removeLine = async (index: number) => {
@@ -1063,49 +1050,14 @@ export default function SalesOrderDetailPage() {
                             {item.model || item.description || "-"}
                           </td>
 
-                          {/* Quantity, discount and tax are editable here, as
-                              the design has them - every change re-derives the
-                              totals below on the backend. */}
-                          <td className="px-3 py-3">
-                            <div className="flex items-center gap-1.5">
-                              {!cannotEdit && (
-                                <button
-                                  type="button"
-                                  disabled={sending || totals.quantity <= 1}
-                                  onClick={() =>
-                                    patchLine(
-                                      index,
-                                      "quantity_case",
-                                      totals.quantity - 1,
-                                    )
-                                  }
-                                  className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
-                                >
-                                  <FiMinus size={10} />
-                                </button>
-                              )}
-
-                              <span className="min-w-4 text-center text-[11px] text-slate-700 dark:text-slate-300">
-                                {totals.quantity}
-                              </span>
-
-                              {!cannotEdit && (
-                                <button
-                                  type="button"
-                                  disabled={sending}
-                                  onClick={() =>
-                                    patchLine(
-                                      index,
-                                      "quantity_case",
-                                      totals.quantity + 1,
-                                    )
-                                  }
-                                  className="flex h-6 w-6 items-center justify-center rounded border border-slate-200 text-slate-500 disabled:opacity-30 dark:border-[#17304a]"
-                                >
-                                  <FiPlus size={10} />
-                                </button>
-                              )}
-                            </div>
+                          {/* Quantity, discount and tax are only read on this
+                              page. They are changed in Edit Order, which saves
+                              the whole order at once and re-derives every total
+                              from it; changed line by line here they were easy
+                              to touch by accident, and a quantity saved from
+                              here was overwritten by the old one. */}
+                          <td className="px-3 py-3 text-[11px] text-slate-700 dark:text-slate-300">
+                            {totals.quantity}
                           </td>
 
                           {/* What the shelf holds against this line - the CEO,
@@ -1139,24 +1091,12 @@ export default function SalesOrderDetailPage() {
                             </td>
                           )}
 
-                          <td className="px-3 py-3">
-                            <PercentCell
-                              value={Number(item.discount) || 0}
-                              disabled={sending || cannotEdit}
-                              onCommit={(next) =>
-                                patchLine(index, "discount", next)
-                              }
-                            />
+                          <td className="px-3 py-3 text-[11px] text-slate-700 dark:text-slate-300">
+                            {formatPercent(Number(item.discount) || 0)}%
                           </td>
 
-                          <td className="px-3 py-3">
-                            <PercentCell
-                              value={Number(item.tax_rate) || 0}
-                              disabled={sending || cannotEdit}
-                              onCommit={(next) =>
-                                patchLine(index, "tax_rate", next)
-                              }
-                            />
+                          <td className="px-3 py-3 text-[11px] text-slate-700 dark:text-slate-300">
+                            {formatPercent(Number(item.tax_rate) || 0)}%
                           </td>
 
                           <td className="px-3 py-3 text-right text-[11px] font-semibold text-slate-800 dark:text-white">
@@ -1833,56 +1773,6 @@ function LogActivityForm({
 /* =========================================================
    SMALL PIECES
 ========================================================= */
-
-function PercentCell({
-  value,
-  disabled,
-  onCommit,
-}: {
-  value: number;
-  disabled?: boolean;
-  onCommit: (next: number) => void;
-}) {
-  /* Shown to two places. A discount worked out from a selling price keeps
-     every decimal so the line bills what was typed, so leaving the field
-     untouched must not save the two-place figure back over it: only a
-     change from what is shown is committed. */
-  const shown = formatPercent(value);
-  const [draft, setDraft] = useState(String(shown));
-
-  useEffect(() => setDraft(String(shown)), [shown]);
-
-  const commit = () => {
-    const next = Math.min(100, Math.max(0, Number(draft.replace(/[^\d.]/g, "")) || 0));
-
-    if (next !== shown) onCommit(next);
-    else setDraft(String(shown));
-  };
-
-  return (
-    <div className="flex h-8 w-[70px] items-center rounded-md border border-slate-200 px-2 focus-within:border-[#233353] dark:border-[#17304a]">
-      <input
-        type="text"
-        inputMode="decimal"
-        value={draft}
-        disabled={disabled}
-        /* Letters never reach the field; a half-typed "12." still does. */
-        onChange={(event) => setDraft(numericText(event.target.value))}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          /* Commit on Enter directly rather than leaning on blur() to do it
-             - the field stays focused for the next edit, and Enter behaves
-             the same whether or not the window has focus. */
-          if (event.key === "Enter") commit();
-          if (event.key === "Escape") setDraft(String(shown));
-        }}
-        className="w-full min-w-0 border-0 bg-transparent p-0 text-[11px] text-slate-700 outline-none disabled:opacity-50 dark:text-white"
-      />
-
-      <span className="ml-1 shrink-0 text-[10px] text-slate-400">%</span>
-    </div>
-  );
-}
 
 function AddressFieldsBlock({
   title,
